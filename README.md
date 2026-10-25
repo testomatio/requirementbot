@@ -1,0 +1,153 @@
+# requirementbot
+
+AI requirements generator by [Testomat.io](https://testomat.io). It reads your code, issues and documentation and writes product requirements as markdown: one page per feature, with its behaviors and the mismatches between sources. Then it pushes them to Git, GitHub, Confluence or Notion.
+
+requirementbot runs non-interactively, so it fits CI. It is built on the [pi coding agent](https://pi.dev) and bundles the Testomat.io [requirements skills](https://github.com/testomatio/skills/tree/master/plugins/requirements).
+
+```bash
+export ANTHROPIC_API_KEY=...        # or OPENAI_API_KEY, OPENROUTER_API_KEY, ...
+
+npx requirementbot generate:from-code .
+npx requirementbot push github:testomatio/doc-map
+```
+
+## Generate requirements
+
+| Command | What it does |
+| --- | --- |
+| `generate:from-code [path]` | Builds a wiki from the code: feature catalog, feature pages with behaviors, and mismatches between code and comments, docs, specs and configs. Skill: `wiki-from-code`. |
+| `update:from-code [path]` | Updates only what changed since the baseline commit recorded in the wiki. |
+| `generate:from-issues` | Fetches issues from connected trackers and builds feature pages from them. Skill: `catalog-features`. |
+| `update:from-issues` | Fetches only issues changed since the last run and updates the pages. |
+| `generate:from-docs [path]` | Builds feature pages from a docs folder, or from connected Confluence/Notion spaces. |
+| `check` | Compares code, issues and docs and records what disagrees, what is not implemented, and what is undocumented. Skill: `detect-product-mismatches`. |
+
+Everything is written to `requirements/` (change it with `-o <dir>`):
+
+```
+requirements/
+  README.md            index
+  code/                generate:from-code
+    features/          one page per feature, Behaviors section
+    mismatches/        code vs. claims in the repo
+  issues/<source>/     generate:from-issues
+  docs/<source>/       generate:from-docs
+  mismatches/          check: mismatches between sources
+```
+
+After each run, requirementbot checks that every page has the sections the skill requires, and sends the agent back once to fix any that are missing.
+
+Agent options for every generating command:
+
+| Option | |
+| --- | --- |
+| `-m, --model <provider/id>` | Model, e.g. `anthropic/claude-sonnet-5-5`. Default: the newest Claude Sonnet you have a key for. `requirementbot models` lists them. Also `REQUIREMENTBOT_MODEL` or `"model"` in config. |
+| `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`. |
+| `--no-mcp` | Do not connect MCP servers. |
+| `--session` | Keep the agent transcript in `.requirementbot/sessions/`. |
+| `-v, --verbose` | Stream the agent's text. |
+
+## Connect sources
+
+```bash
+npx requirementbot connect github:https://github.com/myorg/mycode --state closed --state-reason completed
+npx requirementbot connect jira:https://acme.atlassian.net/PROJ --jql 'project = PROJ AND statusCategory = Done'
+npx requirementbot connect confluence:DOCS/123456
+npx requirementbot connect notion:https://www.notion.so/acme/Product-docs-1f2e3d4c5b6a79881726354453627180
+npx requirementbot sources
+```
+
+The scope (state, labels, JQL, limit) is stored in `.requirementbot/config.json`, so later runs never stop to ask. Issues are downloaded as markdown into `.requirementbot/cache/` before the agent starts. The agent reads files and makes no network calls of its own.
+
+| Source | Credentials |
+| --- | --- |
+| GitHub | `GITHUB_TOKEN`, or a logged-in `gh` CLI |
+| Jira Cloud | `JIRA_EMAIL` + `JIRA_TOKEN` |
+| Jira Server / Data Center | `JIRA_TOKEN` (personal access token) |
+| Confluence | `CONFLUENCE_URL` + `CONFLUENCE_EMAIL` + `CONFLUENCE_TOKEN` |
+| Notion | `NOTION_TOKEN` (share the parent page with the integration) |
+
+## Push and pull
+
+```bash
+npx requirementbot push git:git@github.com:testomatio/doc-map.git#main
+npx requirementbot push github:git@github.com:testomatio/doc-map.git
+npx requirementbot push confluence:DOCS/123456
+npx requirementbot push notion:1f2e3d4c5b6a79881726354453627180
+
+npx requirementbot pull notion:      # reuses the last notion destination
+npx requirementbot push --dry-run    # reuses the last destination, shows changes only
+```
+
+| Destination | Push | Pull |
+| --- | --- | --- |
+| `git:<url>[#branch]` | Clones, replaces the `requirements/` folder in the repo (`--path`), commits and pushes to the branch. | Copies the folder back. |
+| `github:<url or owner/repo>[#base]` | Same as git, but pushes a new `requirementbot/<time>` branch and opens a pull request into `base`, with `gh` or `GITHUB_TOKEN`. | Same as git. |
+| `confluence:<SPACE>[/<parentPageId>]` | Mirrors folders as a page tree under the parent page (default: the space home page). Links between pages become Confluence page links. | Downloads the page tree as markdown. |
+| `notion:<page id or URL>` | Mirrors folders as nested pages under the parent page. | Downloads nested pages as markdown. |
+
+Confluence and Notion page ids are remembered in `.requirementbot/<kind>-pages.json`, so a second push updates the same pages. Commit that file if your team pushes from several machines.
+
+## Query and report
+
+[mdq](https://www.npmjs.com/package/mdq-cli) is bundled for structured markdown queries. `query` runs a selector over the requirements without AI:
+
+```bash
+npx requirementbot query 'section("Impact") paragraph(~"High")'
+npx requirementbot query --count 'section("Behaviors") item'
+npx requirementbot query --json 'section("Sources") table' requirements/code/mismatches
+```
+
+`report` asks the agent, which also uses mdq, for a short markdown answer:
+
+```bash
+npx requirementbot report "all High priority mismatches"
+npx requirementbot report "features without tests" -f report.md
+```
+
+## MCP servers
+
+The agent can use MCP tools through pi's native MCP support. Add servers in the standard `mcpServers` format to:
+
+- `~/.requirementbot/agent/mcp.json` for your own servers and credentials
+- `.requirementbot/mcp.json` for servers the project needs
+
+```json
+{
+  "mcpServers": {
+    "testomatio": { "command": "npx", "args": ["-y", "@testomatio/mcp"], "env": { "TESTOMATIO_API_KEY": "${TESTOMATIO_API_KEY}" } },
+    "atlassian": { "url": "https://mcp.atlassian.com/v1/mcp" }
+  }
+}
+```
+
+## Subagents
+
+Large repositories are split by area, and each area goes to a child agent ([pi-subagents](https://github.com/nicobailon/pi-subagents)) running in parallel.
+
+## Configuration
+
+| Path | |
+| --- | --- |
+| `.requirementbot/config.json` | Output folder, model, connected sources, last destinations |
+| `.requirementbot/cache/` | Downloaded issues and pages (git-ignored) |
+| `~/.requirementbot/agent/` | Agent home: `auth.json`, `models.json`, `mcp.json` (`REQUIREMENTBOT_HOME` moves it) |
+
+## Skills
+
+`npx requirementbot skills` lists the bundled skills. They are copied from [testomatio/skills](https://github.com/testomatio/skills/tree/master/plugins/requirements); see `skills/SOURCE.md` for the commit. Project skills in `.agents/skills/` or `.pi/skills/` are loaded too.
+
+## Development
+
+Tasks live in the [Bunoshfile](Bunoshfile.js):
+
+```bash
+npx bunosh test               # unit tests
+npx bunosh lint               # syntax check
+npx bunosh skills:update      # refresh bundled skills from testomatio/skills
+npx bunosh release:publish --dry-run
+```
+
+## License
+
+MIT
