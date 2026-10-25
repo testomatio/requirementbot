@@ -1,0 +1,217 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  createAgentSession,
+  createCodemodeExtension,
+  createMcpExtension,
+  createToolSearchExtension,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from '@earendil-works/pi-coding-agent';
+import chalk from 'chalk';
+import { brand, log, muted } from '../branding.js';
+import { Config, PROMPTS_DIR, SKILLS_DIR } from '../config.js';
+import { Prompt } from './prompt.js';
+
+/**
+ * A non-interactive pi agent with requirementbot branding, bundled skills, subagents, MCP and mdq.
+ * Progress goes to stderr; `run()` resolves with the final assistant text.
+ */
+export class Agent {
+  static PREFERRED_MODELS = [
+    /^anthropic\/claude-sonnet/,
+    /^anthropic\/claude-opus/,
+    /^openrouter\/anthropic\/claude-sonnet/,
+    /^openrouter\/anthropic\/claude-opus/,
+    /^openai\/gpt-5/,
+    /^google\/gemini-.*pro/,
+  ];
+
+  /**
+   * @param {{ cwd: string, model?: string, thinking?: string, mcp?: boolean, session?: boolean, verbose?: boolean, quiet?: boolean }} options
+   */
+  constructor(options) {
+    this.options = options;
+    this.dir = Config.agentDir();
+  }
+
+  /** Models that have credentials configured, as `provider/id`. */
+  static async models() {
+    const agent = new Agent({ cwd: process.cwd() });
+    return (await (await agent.modelRuntime()).getAvailable()).map((m) => `${m.provider}/${m.id}`);
+  }
+
+  /**
+   * Run a prompt. Each follow-up gets the last answer and may return another prompt for the same session.
+   * @param {string|Prompt} prompt
+   * @param {{ followUps?: ((answer: string) => Promise<string|Prompt|undefined>)[] }} [options]
+   */
+  async run(prompt, { followUps = [] } = {}) {
+    const session = await this.createSession();
+    if (!this.options.quiet) log(`model ${muted(`${session.model?.provider}/${session.model?.id}`)}`);
+
+    let failed;
+    const unsubscribe = session.subscribe((event) => {
+      failed = this.onEvent(event, failed);
+    });
+    const interrupt = () => session.abort();
+    process.once('SIGINT', interrupt);
+    try {
+      await session.prompt(String(prompt));
+      for (const next of followUps) {
+        if (failed) break;
+        const text = await next(session.getLastAssistantText() || '');
+        if (text) await session.prompt(String(text));
+      }
+    } finally {
+      process.off('SIGINT', interrupt);
+      unsubscribe();
+    }
+
+    const answer = session.getLastAssistantText() || '';
+    session.dispose();
+    if (failed) throw new Error(failed);
+    return answer;
+  }
+
+  /** Print progress for one session event; returns the current failure, if any. */
+  onEvent(event, failed) {
+    const { quiet, verbose } = this.options;
+    if (event.type === 'tool_execution_start' && !quiet) this.printTool(event);
+    if (event.type === 'tool_execution_end' && event.isError && verbose) process.stderr.write(chalk.red(`  ✗ ${event.toolName} failed\n`));
+    if (event.type === 'message_update' && verbose && event.assistantMessageEvent.type === 'text_delta') {
+      process.stderr.write(muted(event.assistantMessageEvent.delta));
+    }
+    if (event.type === 'auto_retry_start' && !quiet) log(muted(`retrying after error (${event.attempt})`));
+    if (event.type === 'message_end' && event.message?.role === 'assistant' && !event.parentToolCallId) {
+      return event.message.stopReason === 'error' ? event.message.errorMessage || 'model request failed' : undefined;
+    }
+    return failed;
+  }
+
+  printTool(event) {
+    const args = event.args || {};
+    const raw = args.path || args.file_path || args.command || args.agent || args.task || args.code || args.query || '';
+    const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    const line = this.options.verbose ? text : text.split('\n')[0];
+    const short = !this.options.verbose && line.length > 100 ? `${line.slice(0, 97)}...` : line;
+    process.stderr.write(`${event.parentToolCallId ? '    ' : '  '}${brand('›')} ${event.toolName} ${muted(short)}\n`);
+  }
+
+  async createSession() {
+    const { cwd, thinking, session: persist } = this.options;
+    mkdirSync(this.dir, { recursive: true });
+    this.addMdqToPath();
+
+    const resourceLoader = await this.resourceLoader();
+    const modelRuntime = await this.modelRuntime();
+    const { session } = await createAgentSession({
+      cwd,
+      agentDir: this.dir,
+      model: await this.resolveModel(modelRuntime),
+      thinkingLevel: thinking,
+      modelRuntime,
+      resourceLoader,
+      settingsManager: SettingsManager.inMemory({ compaction: { enabled: true }, retry: { enabled: true, maxRetries: 3 } }),
+      sessionManager: persist ? SessionManager.create(cwd, join(cwd, Config.DIR_NAME, 'sessions')) : SessionManager.inMemory(cwd),
+    });
+    await session.bindExtensions({});
+    return session;
+  }
+
+  async resourceLoader() {
+    const { cwd, mcp = true } = this.options;
+    const extensionFactories = [createCodemodeExtension(), createToolSearchExtension()];
+    if (mcp) extensionFactories.push(createMcpExtension({ loadConfig: () => this.mcpServers() }));
+    const loader = new DefaultResourceLoader({
+      cwd,
+      agentDir: this.dir,
+      additionalSkillPaths: [SKILLS_DIR],
+      additionalExtensionPaths: [Agent.packageRoot('pi-subagents')],
+      extensionFactories,
+      skillsOverride: ({ skills, diagnostics }) => ({ skills: skills.filter((skill) => this.isOwnSkill(skill)), diagnostics }),
+      systemPromptOverride: (base) => base?.replace('operating inside pi, a coding agent harness', 'operating as requirementbot, a requirements agent by Testomat.io'),
+      appendSystemPromptOverride: () => [String(new Prompt('system'))],
+      agentsFilesOverride: ({ agentsFiles }) => ({ agentsFiles: [...agentsFiles, { path: join(PROMPTS_DIR, 'mdq.md'), content: String(new Prompt('mdq')) }] }),
+    });
+    await loader.reload();
+    return loader;
+  }
+
+  modelRuntime() {
+    return ModelRuntime.create({ authPath: join(this.dir, 'auth.json'), modelsPath: join(this.dir, 'models.json') });
+  }
+
+  async resolveModel(runtime) {
+    const spec = this.options.model;
+    if (spec) {
+      const slash = spec.indexOf('/');
+      if (slash < 0) throw new Error(`Model must be "provider/id", got "${spec}"`);
+      const found = runtime.getModel(spec.slice(0, slash), spec.slice(slash + 1));
+      if (!found) throw new Error(`Unknown model "${spec}". Run "requirementbot models" to list available models.`);
+      return found;
+    }
+    const available = await runtime.getAvailable();
+    if (!available.length) {
+      throw new Error('No model credentials found. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or another provider key.');
+    }
+    for (const pattern of Agent.PREFERRED_MODELS) {
+      const match = available
+        .filter((m) => !m.id.includes(':') && pattern.test(`${m.provider}/${m.id}`))
+        .sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }))[0];
+      if (match) return match;
+    }
+    return available[0];
+  }
+
+  /** Bundled skills, pi-subagents skills and project skills; not the user's global skills. */
+  isOwnSkill(skill) {
+    return [SKILLS_DIR, Agent.packageRoot('pi-subagents'), this.options.cwd].some((root) => skill.filePath.startsWith(root + sep));
+  }
+
+  /** MCP servers from `~/.requirementbot/agent/mcp.json` and the project's `.requirementbot/mcp.json`. */
+  mcpServers() {
+    const servers = new Map();
+    const errors = [];
+    const projectConfig = join(this.options.cwd, Config.DIR_NAME, 'mcp.json');
+    let autoEnableCodemode;
+    for (const [path, scope] of [[join(this.dir, 'mcp.json'), 'global'], [projectConfig, 'project']]) {
+      if (!existsSync(path)) continue;
+      try {
+        const data = JSON.parse(readFileSync(path, 'utf8'));
+        if (data.autoEnableCodemode !== undefined) autoEnableCodemode = data.autoEnableCodemode;
+        for (const [name, config] of Object.entries(data.mcpServers || {})) servers.set(name, { name, config, source: path, scope });
+      } catch (err) {
+        errors.push(`${path}: ${err.message}`);
+      }
+    }
+    return { servers: [...servers.values()], autoEnableCodemode, errors, projectConfig };
+  }
+
+  /** Writes `mdq-cli` and `mdq` launchers and puts them on PATH, however the package was installed. */
+  addMdqToPath() {
+    const binDir = join(this.dir, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const script = join(Agent.packageRoot('mdq-cli'), 'bin', 'mdq.js');
+    for (const name of ['mdq-cli', 'mdq']) {
+      const path = join(binDir, name);
+      writeFileSync(path, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+      chmodSync(path, 0o755);
+    }
+    const parts = (process.env.PATH || '').split(':');
+    if (!parts.includes(binDir)) process.env.PATH = [binDir, ...parts].join(':');
+  }
+
+  static packageRoot(name) {
+    let dir = dirname(fileURLToPath(import.meta.resolve(name)));
+    while (!existsSync(join(dir, 'package.json')) || JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).name !== name) {
+      const parent = dirname(dir);
+      if (parent === dir) throw new Error(`Cannot find package ${name}`);
+      dir = parent;
+    }
+    return dir;
+  }
+}

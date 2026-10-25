@@ -137,7 +137,23 @@ Large repositories are split by area, and each area goes to a child agent ([pi-s
 
 `npx requirementbot skills` lists the bundled skills. They are copied from [testomatio/skills](https://github.com/testomatio/skills/tree/master/plugins/requirements); see `skills/SOURCE.md` for the commit. Project skills in `.agents/skills/` or `.pi/skills/` are loaded too.
 
+## Prompts
+
+Every prompt the agent receives is a markdown file in [`prompts/`](prompts/README.md): one per command, plus the system rules and mdq instructions. Edit them like any document. `{{value}}` marks a value requirementbot fills in, and `{{> partial}}` includes a file from `prompts/partials/`.
+
 ## Development
+
+Code layout:
+
+```
+src/commands/      one class per CLI command (Command, AgentCommand base classes)
+src/agent/         Agent (pi session + run loop), Prompt (prompts/*.md loader)
+src/sources/       Source base class: GitHubSource, JiraSource, ConfluenceSource, NotionSource
+src/transports/    Transport base class: GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport
+src/requirements.js  the output folder: mdq queries, structure checks, index
+```
+
+A new source or destination is one class with the base class's interface, added to `Sources.all` or `Transports.all`.
 
 Tasks live in the [Bunoshfile](Bunoshfile.js):
 

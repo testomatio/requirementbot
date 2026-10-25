@@ -1,0 +1,38 @@
+import { basename, join, resolve } from 'node:path';
+import { Prompt } from '../agent/prompt.js';
+import { log, muted } from '../branding.js';
+import { resetDir, slugify } from '../files.js';
+import { Sources } from '../sources/index.js';
+import { AgentCommand } from './agent-command.js';
+
+export class GenerateFromDocs extends AgentCommand {
+  static command = 'generate:from-docs';
+  static description = 'build requirements from user documentation';
+  mode = 'build';
+
+  static configure(cmd) {
+    return super.configure(cmd).argument('[path]', 'local docs folder; connected Confluence/Notion sources when omitted');
+  }
+
+  async run(path, options) {
+    for (const { name, docs } of await this.docs(path)) {
+      const tree = this.requirements.docsDir(name);
+      const prompt = new Prompt('from-docs', { mode: this.mode, name, docs: this.rel(docs), output: this.rel(tree) });
+      await this.generate(prompt, options, { tree });
+    }
+  }
+
+  /** A local folder, or every connected docs source downloaded into the cache. */
+  async docs(path) {
+    if (path) return [{ name: slugify(basename(resolve(this.cwd, path))), docs: resolve(this.cwd, path) }];
+    const docs = [];
+    for (const [name, , source] of Sources.connected(this.config, 'docs')) {
+      const dir = join(this.config.cacheDir, name);
+      log(`Fetching ${name} ${muted(String(source))}`);
+      resetDir(dir);
+      await source.fetch(dir);
+      docs.push({ name, docs: dir });
+    }
+    return docs;
+  }
+}

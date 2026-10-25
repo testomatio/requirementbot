@@ -1,32 +1,41 @@
-import { slugify } from '../files.js';
-import { confluenceTransport, parseConfluence } from '../transports/confluence.js';
-import { notionTransport, parseNotion } from '../transports/notion.js';
-import { github, parseRepo } from './github.js';
-import { jira, parseJira } from './jira.js';
+import { GitHubSource } from './github.js';
+import { JiraSource } from './jira.js';
+import { ConfluenceSource, NotionSource } from './pages.js';
 
-const pages = (transport, parse) => ({
-  type: 'docs',
-  defaultScope: {},
-  validate: async (target) => (parse(target), target),
-  fetch: async (target, scope, dir) => {
-    await transport.pull(dir, parse(target), {});
-    return 'pages';
-  },
-});
+/** All sources by kind. */
+export class Sources {
+  static all = [GitHubSource, JiraSource, ConfluenceSource, NotionSource];
 
-export const SOURCES = {
-  github: { type: 'issues', ...github },
-  jira: { type: 'issues', ...jira },
-  confluence: pages(confluenceTransport, parseConfluence),
-  notion: pages(notionTransport, parseNotion),
-};
-
-/** Default source name: `github-testomatio-check-tests`, `jira-proj`, … */
-export function sourceName(kind, target) {
-  if (kind === 'github') {
-    const { owner, repo } = parseRepo(target);
-    return slugify(`${kind}-${owner}-${repo}`);
+  static get usage() {
+    return Sources.all.map((s) => s.usage).join(' · ');
   }
-  if (kind === 'jira') return slugify(`jira-${parseJira(target).project}`);
-  return slugify(`${kind}-${target}`, 40);
+
+  /** Create a source from `<kind>:<target>`. */
+  static parse(value, scope) {
+    const colon = value.indexOf(':');
+    const Type = Sources.all.find((s) => s.kind === value.slice(0, colon).toLowerCase());
+    if (colon < 0 || !Type || !value.slice(colon + 1)) throw new Error(`Use one of: ${Sources.usage}`);
+    return new Type(value.slice(colon + 1), scope);
+  }
+
+  /** Create a source from a saved config entry. */
+  static fromConfig({ kind, target, scope }) {
+    return Sources.parse(`${kind}:${target}`, scope);
+  }
+
+  /**
+   * Connected sources of one type, as `[name, entry, source]`.
+   * @param {import('../config.js').Config} config
+   * @param {'issues'|'docs'} type
+   */
+  static connected(config, type, only) {
+    const entries = Object.entries(config.sources)
+      .map(([name, entry]) => [name, entry, Sources.fromConfig(entry)])
+      .filter(([name, , source]) => source.type === type && (!only || name === only));
+    if (!entries.length) {
+      const kinds = Sources.all.filter((s) => s.type === type).map((s) => `connect ${s.usage}`).join(' or ');
+      throw new Error(`No ${type} sources${only ? ` named "${only}"` : ''} connected. Run: requirementbot ${kinds}`);
+    }
+    return entries;
+  }
 }

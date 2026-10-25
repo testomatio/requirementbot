@@ -5,51 +5,82 @@ import { fileURLToPath } from 'node:url';
 
 export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SKILLS_DIR = join(PACKAGE_DIR, 'skills');
-export const PROJECT_DIR_NAME = '.requirementbot';
-export const DEFAULT_OUTPUT = 'requirements';
-
-export function homeDir() {
-  return process.env.REQUIREMENTBOT_HOME ? resolve(process.env.REQUIREMENTBOT_HOME) : join(homedir(), '.requirementbot');
-}
-
-export function agentDir() {
-  return join(homeDir(), 'agent');
-}
-
-export function projectDir(cwd = process.cwd()) {
-  return join(cwd, PROJECT_DIR_NAME);
-}
-
-function configPath(cwd) {
-  return join(projectDir(cwd), 'config.json');
-}
+export const PROMPTS_DIR = join(PACKAGE_DIR, 'prompts');
 
 /**
- * @typedef {{ kind: string, target: string, scope?: Record<string, any>, lastFetch?: string }} Source
- * @typedef {{ output: string, model?: string, sources: Record<string, Source>, destination?: string }} Config
+ * Project settings in `.requirementbot/config.json`: output folder, model, connected sources, last destinations.
  */
+export class Config {
+  static DIR_NAME = '.requirementbot';
+  static DEFAULT_OUTPUT = 'requirements';
 
-/** @returns {Config} */
-export function loadConfig(cwd = process.cwd()) {
-  const path = configPath(cwd);
-  const defaults = { output: DEFAULT_OUTPUT, sources: {} };
-  if (!existsSync(path)) return defaults;
-  return { ...defaults, ...JSON.parse(readFileSync(path, 'utf8')) };
-}
+  /** Agent home shared by all projects: auth, models, user MCP servers. */
+  static homeDir() {
+    return process.env.REQUIREMENTBOT_HOME ? resolve(process.env.REQUIREMENTBOT_HOME) : join(homedir(), '.requirementbot');
+  }
 
-/** @param {Config} config */
-export function saveConfig(config, cwd = process.cwd()) {
-  const path = configPath(cwd);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
-}
+  static agentDir() {
+    return join(Config.homeDir(), 'agent');
+  }
 
-export function outputDir(config, cwd = process.cwd()) {
-  return resolve(cwd, config.output || DEFAULT_OUTPUT);
-}
+  static load(cwd = process.cwd()) {
+    const config = new Config(cwd);
+    if (existsSync(config.file)) Object.assign(config.data, JSON.parse(readFileSync(config.file, 'utf8')));
+    return config;
+  }
 
-export function cacheDir(cwd = process.cwd()) {
-  return join(projectDir(cwd), 'cache');
+  constructor(cwd) {
+    this.cwd = cwd;
+    /** @type {{ output: string, model?: string, sources: Record<string, { kind: string, target: string, scope?: object, lastFetch?: string }>, destination?: string, destinations?: Record<string, string> }} */
+    this.data = { output: Config.DEFAULT_OUTPUT, sources: {} };
+  }
+
+  get dir() {
+    return join(this.cwd, Config.DIR_NAME);
+  }
+
+  get file() {
+    return join(this.dir, 'config.json');
+  }
+
+  get cacheDir() {
+    return join(this.dir, 'cache');
+  }
+
+  get outputDir() {
+    return resolve(this.cwd, this.data.output || Config.DEFAULT_OUTPUT);
+  }
+
+  set output(value) {
+    if (value) this.data.output = value;
+  }
+
+  get model() {
+    return process.env.REQUIREMENTBOT_MODEL || this.data.model;
+  }
+
+  get sources() {
+    return this.data.sources;
+  }
+
+  /** Remember a push/pull destination so `push notion:` or a bare `push` can reuse it. */
+  rememberDestination(kind, target) {
+    this.data.destination = `${kind}:${target}`;
+    this.data.destinations = { ...this.data.destinations, [kind]: target };
+  }
+
+  destinationFor(kind) {
+    return this.data.destinations?.[kind];
+  }
+
+  get lastDestination() {
+    return this.data.destination;
+  }
+
+  save() {
+    mkdirSync(dirname(this.file), { recursive: true });
+    writeFileSync(this.file, `${JSON.stringify(this.data, null, 2)}\n`);
+  }
 }
 
 export function requireEnv(...names) {

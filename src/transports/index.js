@@ -1,41 +1,36 @@
-import { confluenceTransport, parseConfluence } from './confluence.js';
-import { gitTransport } from './git.js';
-import { githubTransport } from './github.js';
-import { notionTransport, parseNotion } from './notion.js';
+import { ConfluenceTransport } from './confluence.js';
+import { GitTransport } from './git.js';
+import { GitHubTransport } from './github.js';
+import { NotionTransport } from './notion.js';
 
-export const TRANSPORTS = {
-  git: gitTransport,
-  github: githubTransport,
-  confluence: confluenceTransport,
-  notion: notionTransport,
-};
+/** All destinations by kind; `Transports.create('notion:<id>')` returns a ready transport. */
+export class Transports {
+  static all = [GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport];
 
-/**
- * Parse `<kind>:<target>`. A bare kind (`notion:` or `notion`) has an empty target.
- *   git:git@github.com:org/repo.git#branch
- *   github:org/repo#base · github:https://github.com/org/repo
- *   confluence:SPACE/123456 · notion:<page id or URL>
- */
-export function parseDestination(value) {
-  const text = String(value || '').trim();
-  const colon = text.indexOf(':');
-  const kind = (colon < 0 ? text : text.slice(0, colon)).toLowerCase();
-  const target = colon < 0 ? '' : text.slice(colon + 1).trim();
-  if (!TRANSPORTS[kind]) throw new Error(`Unknown destination "${kind}". Use one of: ${Object.keys(TRANSPORTS).join(', ')}`);
-  if (!target) return { kind, target };
-  if (kind === 'git' || kind === 'github') {
-    const hash = target.lastIndexOf('#');
-    return { kind, target, url: hash < 0 ? target : target.slice(0, hash), branch: hash < 0 ? undefined : target.slice(hash + 1) || undefined };
+  static get usage() {
+    return Transports.all.map((t) => t.usage).join(' · ');
   }
-  if (kind === 'confluence') return { kind, target, ...parseConfluence(target) };
-  return { kind, target, ...parseNotion(target) };
-}
 
-/** Fill an empty target from the last destination of the same kind saved in config. */
-export function resolveDestination(value, config) {
-  const parsed = parseDestination(value || config.destination || '');
-  if (parsed.target) return parsed;
-  const saved = config.destinations?.[parsed.kind];
-  if (!saved) throw new Error(`No ${parsed.kind} destination yet: pass ${parsed.kind}:<target> once and it will be remembered`);
-  return parseDestination(`${parsed.kind}:${saved}`);
+  static find(kind) {
+    const Type = Transports.all.find((t) => t.kind === kind.toLowerCase());
+    if (!Type) throw new Error(`Unknown destination "${kind}". Use one of: ${Transports.all.map((t) => t.kind).join(', ')}`);
+    return Type;
+  }
+
+  /**
+   * Create a transport from `<kind>:<target>`. A bare kind (`notion:` or `notion`) or no value at all
+   * reuses the last destination of that kind saved in config.
+   * @param {string|undefined} value
+   * @param {import('../config.js').Config} [config]
+   */
+  static create(value, config) {
+    const text = String(value || config?.lastDestination || '').trim();
+    if (!text) throw new Error(`No destination. Use ${Transports.usage}`);
+    const colon = text.indexOf(':');
+    const kind = colon < 0 ? text : text.slice(0, colon);
+    const Type = Transports.find(kind);
+    const target = (colon < 0 ? '' : text.slice(colon + 1).trim()) || config?.destinationFor(Type.kind);
+    if (!target) throw new Error(`No ${Type.kind} destination yet: pass ${Type.usage} once and it will be remembered`);
+    return new Type(target);
+  }
 }

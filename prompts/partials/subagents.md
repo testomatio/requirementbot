@@ -1,0 +1,1 @@
+When the skill asks for subagents, use the `subagent` tool and run them in parallel. Children do not see this conversation: give each one the absolute paths of the skill files it needs (skills are in `{{skills}}`), its scope, and the output folder.

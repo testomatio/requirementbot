@@ -1,0 +1,119 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, posix } from 'node:path';
+import matter from 'gray-matter';
+import { Config } from '../config.js';
+import { slugify } from '../files.js';
+
+/**
+ * A markdown folder seen as a tree of pages, for wiki destinations (Confluence, Notion).
+ * Folders are pages whose body is their README.md; other `.md` files are child pages.
+ * `path` is relative to the root folder with `/`, e.g. `features/checkout/README.md`.
+ */
+export class PageTree {
+  /** @param {{ path: string, title: string, body: string, children?: PageTree[] }} page */
+  constructor({ path, title, body, children = [] }) {
+    this.path = path;
+    this.title = title;
+    this.body = body;
+    this.children = children;
+  }
+
+  static read(dir, rel = '') {
+    const readme = join(dir, 'README.md');
+    const { title, body } = existsSync(readme) ? PageTree.splitTitle(readFileSync(readme, 'utf8')) : { body: '' };
+    const node = new PageTree({ path: posix.join(rel, 'README.md'), title: title || PageTree.humanize(basename(dir)), body });
+    const entries = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => !e.name.startsWith('.'))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        node.children.push(PageTree.read(path, posix.join(rel, entry.name)));
+      } else if (entry.name.endsWith('.md') && entry.name !== 'README.md') {
+        const page = PageTree.splitTitle(readFileSync(path, 'utf8'));
+        node.children.push(new PageTree({ path: posix.join(rel, entry.name), title: page.title || PageTree.humanize(entry.name.replace(/\.md$/, '')), body: page.body }));
+      }
+    }
+    return node;
+  }
+
+  /** Write the tree as markdown: pages with children become folders with a README.md. */
+  write(dir) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'README.md'), this.markdown());
+    const used = new Set(['readme']);
+    for (const child of this.children) {
+      let name = slugify(child.title);
+      while (used.has(name)) name = `${name}-1`;
+      used.add(name);
+      if (child.children.length) child.write(join(dir, name));
+      else writeFileSync(join(dir, `${name}.md`), child.markdown());
+    }
+  }
+
+  markdown() {
+    return `# ${this.title}\n\n${this.body.trim()}\n`;
+  }
+
+  /** @returns {PageTree[]} this page and all descendants */
+  pages() {
+    return [this, ...this.children.flatMap((child) => child.pages())];
+  }
+
+  /** Make titles unique across the tree (Confluence requires unique titles per space). */
+  uniqueTitles(prefix = '') {
+    const seen = new Set();
+    const walk = (node, parent) => {
+      let title = `${prefix}${node.title}`;
+      if (seen.has(title)) title = `${title} (${parent?.title || node.path})`;
+      seen.add(title);
+      node.title = title;
+      node.children.forEach((child) => walk(child, node));
+    };
+    walk(this);
+    return this;
+  }
+
+  /** Resolve a relative markdown link from the page at `fromPath` to a page path in the tree. */
+  static resolveLink(fromPath, href) {
+    const [file] = href.split('#');
+    const target = posix.normalize(posix.join(posix.dirname(fromPath), file));
+    return target.endsWith('/') || !target.endsWith('.md') ? posix.join(target, 'README.md') : target;
+  }
+
+  /** Split the first `# Title` from the body and drop front matter. */
+  static splitTitle(source) {
+    const { content } = matter(source);
+    const match = content.match(/^\s*#\s+(.+?)\s*#*\s*$/m);
+    if (!match || content.slice(0, match.index).trim()) return { title: undefined, body: content.trim() };
+    return { title: match[1].trim(), body: content.slice(match.index + match[0].length).trim() };
+  }
+
+  static humanize(name) {
+    const text = name.replace(/[-_]+/g, ' ').trim();
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+}
+
+/** Remote page ids per destination, kept in `.requirementbot/<kind>-pages.json` so pushes update the same pages. */
+export class PageIds {
+  constructor(kind, key, cwd = process.cwd()) {
+    this.path = join(cwd, Config.DIR_NAME, `${kind}-pages.json`);
+    this.key = key;
+    this.all = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) : {};
+    this.ids = { ...this.all[key] };
+  }
+
+  get(path) {
+    return this.ids[path];
+  }
+
+  set(path, id) {
+    this.ids[path] = id;
+  }
+
+  save() {
+    mkdirSync(dirname(this.path), { recursive: true });
+    writeFileSync(this.path, `${JSON.stringify({ ...this.all, [this.key]: this.ids }, null, 2)}\n`);
+  }
+}

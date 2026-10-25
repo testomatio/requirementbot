@@ -1,0 +1,41 @@
+import { join } from 'node:path';
+import { Prompt } from '../agent/prompt.js';
+import { log, muted } from '../branding.js';
+import { resetDir } from '../files.js';
+import { Sources } from '../sources/index.js';
+import { AgentCommand } from './agent-command.js';
+
+export class GenerateFromIssues extends AgentCommand {
+  static command = 'generate:from-issues';
+  static description = 'build requirements from connected issue trackers (GitHub, Jira)';
+  mode = 'build';
+
+  static configure(cmd) {
+    return super.configure(cmd).option('-s, --source <name>', 'only this connected source');
+  }
+
+  async run(options) {
+    for (const [name, entry, source] of Sources.connected(this.config, 'issues', options.source)) {
+      const dump = join(this.config.cacheDir, name);
+      const since = this.mode === 'update' ? entry.lastFetch : undefined;
+      if (!since) resetDir(dump);
+      const startedAt = new Date().toISOString();
+      log(`Fetching ${name} ${muted(String(source))}`);
+      const count = await source.fetch(dump, { since });
+      log(`${count} issue(s) ${since ? `changed since ${since}` : 'in scope'}`);
+      entry.lastFetch = startedAt;
+      this.config.save();
+
+      const tree = this.requirements.issuesDir(name);
+      const prompt = new Prompt('from-issues', {
+        mode: this.mode,
+        name,
+        kind: source.kind,
+        dump: this.rel(dump),
+        scope: JSON.stringify(source.scope),
+        output: this.rel(tree),
+      });
+      await this.generate(prompt, options, { tree });
+    }
+  }
+}
