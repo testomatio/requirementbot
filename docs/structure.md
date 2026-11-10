@@ -28,9 +28,10 @@ requirements/
       mismatches/                  code vs claims in this repo
 
   mismatches/                      mismatches between sources
+```
 
-
-# EXAMPLES:
+# EXAMPLES
+```
     jira-abc-123/                     e.g. `jira-abc-123`
       README.md 
       features/
@@ -67,5 +68,4 @@ requirements/
           {page-2}.md
           {page-3}.md
       mismatches/
-
 ```
