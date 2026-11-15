@@ -51,4 +51,17 @@ export class NotionSource extends PagesSource {
   static kind = 'notion';
   static usage = NotionTransport.usage;
   static Transport = NotionTransport;
+
+  /** Check the token and the page with one request before the source is saved; returns the page title. */
+  async validate() {
+    const id = this.transport.pageId;
+    const page = await this.transport.client.pages.retrieve({ page_id: id }).catch((err) => {
+      throw err.code === 'object_not_found'
+        ? new Error(`Notion page ${id} not found: check the id and share the page with the integration (••• → Connections)`)
+        : err;
+    });
+    if (page.archived || page.in_trash) throw new Error(`Notion page ${id} is archived or in trash: restore it first`);
+    const title = Object.values(page.properties || {}).find((p) => p.type === 'title')?.title?.map((t) => t.plain_text).join('');
+    return title || id;
+  }
 }

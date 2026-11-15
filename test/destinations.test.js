@@ -32,6 +32,20 @@ function stubConfluence(target, pages) {
   return source;
 }
 
+/** A Notion source whose API returns `page` for the page id, or throws an error with the given code. */
+function stubNotion(page) {
+  const source = Sources.parse('notion:1f2e3d4c5b6a79881726354453627180');
+  source.transport._client = {
+    pages: {
+      retrieve: async () => {
+        if (typeof page === 'string') throw Object.assign(new Error(`Notion ${page}`), { code: page });
+        return page;
+      },
+    },
+  };
+  return source;
+}
+
 test('git destination keeps the ssh url and splits the branch', () => {
   const git = Transports.create('git:git@github.com:testomatio/doc-map.git#docs');
   assert.equal(git.kind, 'git');
@@ -119,5 +133,24 @@ test('confluence connect fails on a missing or draft page and on a page from ano
     await assert.rejects(stubConfluence('DOCS/7', { '/content/7?expand=space': 404 }).validate(), /Page 7 not found in Confluence \(draft pages/);
     const other = stubConfluence('DOCS/8', { '/content/8?expand=space': { title: 'QA page', space: { key: 'QA' } } });
     await assert.rejects(other.validate(), /Page 8 is in space QA, not DOCS/);
+  });
+});
+
+test('notion connect checks the page and returns its title', async () => {
+  const page = { properties: { title: { type: 'title', title: [{ plain_text: 'Product ' }, { plain_text: 'docs' }] } } };
+  assert.equal(await stubNotion(page).validate(), 'Product docs');
+  assert.equal(await stubNotion({ properties: {} }).validate(), '1f2e3d4c5b6a79881726354453627180');
+});
+
+test('notion connect fails on a page that is not shared, archived or behind a bad token', async () => {
+  await assert.rejects(stubNotion('object_not_found').validate(), /not found: check the id and share the page with the integration/);
+  await assert.rejects(stubNotion({ archived: true }).validate(), /archived or in trash/);
+  await assert.rejects(stubNotion({ in_trash: true }).validate(), /archived or in trash/);
+  await assert.rejects(stubNotion('unauthorized').validate(), /Notion unauthorized/);
+});
+
+test('notion connect reports a missing token', async () => {
+  await withEnv({ NOTION_TOKEN: undefined }, async () => {
+    await assert.rejects(Sources.parse('notion:1f2e3d4c5b6a79881726354453627180').validate(), /Missing environment variable\(s\): NOTION_TOKEN/);
   });
 });
