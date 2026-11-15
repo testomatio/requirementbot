@@ -38,7 +38,9 @@ export class NotionTransport extends Transport {
     } finally {
       ids.save();
     }
-    log(`Pushed ${pages.length} page(s) to https://www.notion.so/${ids.get(tree.path).replace(/-/g, '')}`);
+    const rootId = ids.get(tree.path).replace(/-/g, '');
+    log(`Pushed ${pages.length} page(s) to https://www.notion.so/${rootId}`);
+    log(`Requirements page id: ${rootId}`);
   }
 
   async upsert(node, parentId, ids) {

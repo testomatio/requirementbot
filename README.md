@@ -83,8 +83,11 @@ npx requirementbot push --dry-run    # reuses the last destination, shows change
 | --- | --- | --- |
 | `git:<url>[#branch]` | Clones, replaces the `requirements/` folder in the repo (`--path`), commits and pushes to the branch. | Copies the folder back. |
 | `github:<url or owner/repo>[#base]` | Same as git, but pushes a new `requirementbot/<time>` branch and opens a pull request into `base`, with `gh` or `GITHUB_TOKEN`. | Same as git. |
-| `confluence:<SPACE>[/<parentPageId>]` | Mirrors folders as a page tree under the parent page (default: the space home page). Links between pages become Confluence page links. | Downloads the page tree as markdown. |
-| `notion:<page id or URL>` | Mirrors folders as nested pages under the parent page. | Downloads nested pages as markdown. |
+| `confluence:<SPACE>[/<parentPageId>]` | Mirrors folders as a page tree under the parent page (default: the space home page). Links between pages become Confluence page links. | Downloads the given page and the pages under it as markdown. |
+| `notion:<page id or URL>` | Mirrors folders as nested pages under the parent page. | Downloads the given page and its nested pages as markdown. |
+
+For Confluence and Notion, pull treats the target page as the root of the requirements folder.
+Push prints the id of the requirements page it creates: `Requirements page id: <id>`.
 
 Confluence and Notion page ids are remembered in `.requirementbot/<kind>-pages.json`, so a second push updates the same pages. Commit that file if your team pushes from several machines.
 

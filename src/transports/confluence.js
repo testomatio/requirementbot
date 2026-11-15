@@ -37,7 +37,9 @@ export class ConfluenceTransport extends Transport {
     } finally {
       ids.save();
     }
-    log(`Pushed ${pages.length} page(s) to ${this.baseUrl}/pages/viewpage.action?pageId=${ids.get(tree.path)}`);
+    const rootId = ids.get(tree.path);
+    log(`Pushed ${pages.length} page(s) to ${this.baseUrl}/pages/viewpage.action?pageId=${rootId}`);
+    log(`Requirements page id: ${rootId}`);
   }
 
   async upsert(node, parentId, ids, titles) {
