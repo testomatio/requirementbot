@@ -86,7 +86,7 @@ export class ConfluenceTransport extends Transport {
   }
 
   api(path, options = {}) {
-    const [email, token] = requireEnv('CONFLUENCE_EMAIL', 'CONFLUENCE_TOKEN');
+    const [, email, token] = requireEnv('CONFLUENCE_URL', 'CONFLUENCE_EMAIL', 'CONFLUENCE_TOKEN');
     return request(`${this.baseUrl}/rest/api${path}`, { ...options, headers: { Authorization: `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}` } });
   }
 

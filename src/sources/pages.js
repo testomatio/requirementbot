@@ -24,6 +24,26 @@ export class ConfluenceSource extends PagesSource {
   static kind = 'confluence';
   static usage = ConfluenceTransport.usage;
   static Transport = ConfluenceTransport;
+
+  /**
+   * Check the credentials and the space or page with one request before the source is saved;
+   * returns `SPACE / Page title`.
+   */
+  async validate() {
+    if (!this.transport.parentId) {
+      const space = await this.transport.api(`/space/${encodeURIComponent(this.transport.space)}?expand=homepage`).catch((err) => {
+        throw /→ 404\b/.test(err.message) ? new Error(`Space ${this.transport.space} not found in Confluence`) : err;
+      });
+      return `${this.transport.space} / ${space.homepage?.title || space.name}`;
+    }
+    const id = this.transport.parentId;
+    const page = await this.transport.api(`/content/${id}?expand=space`).catch((err) => {
+      throw /→ 404\b/.test(err.message) ? new Error(`Page ${id} not found in Confluence (draft pages cannot be read: publish it first)`) : err;
+    });
+    const key = page.space?.key;
+    if (key && key.toLowerCase() !== this.transport.space.toLowerCase()) throw new Error(`Page ${id} is in space ${key}, not ${this.transport.space}`);
+    return `${this.transport.space} / ${page.title}`;
+  }
 }
 
 /** `notion:<page id or URL>` — a Notion page and its subpages. */
