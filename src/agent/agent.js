@@ -7,13 +7,13 @@ import {
   createMcpExtension,
   createToolSearchExtension,
   DefaultResourceLoader,
-  ModelRuntime,
   SessionManager,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
 import chalk from 'chalk';
-import { brand, log, muted } from '../branding.js';
+import { brand, log, muted, warn } from '../branding.js';
 import { Config, PROMPTS_DIR, SKILLS_DIR } from '../config.js';
+import { Auth } from './auth.js';
 import { Prompt } from './prompt.js';
 
 /**
@@ -21,12 +21,16 @@ import { Prompt } from './prompt.js';
  * Progress goes to stderr; `run()` resolves with the final assistant text.
  */
 export class Agent {
+  /** How many automatically picked models a run may try before giving up. */
+  static MAX_MODEL_ATTEMPTS = 8;
+
   static PREFERRED_MODELS = [
     /^anthropic\/claude-sonnet/,
     /^anthropic\/claude-opus/,
     /^openrouter\/anthropic\/claude-sonnet/,
     /^openrouter\/anthropic\/claude-opus/,
-    /^openai\/gpt-5/,
+    /^openai\/gpt-\d/,
+    /^openai-codex\/gpt-\d/,
     /^google\/gemini-.*pro/,
   ];
 
@@ -50,17 +54,36 @@ export class Agent {
    * @param {{ followUps?: ((answer: string) => Promise<string|Prompt|undefined>)[] }} [options]
    */
   async run(prompt, { followUps = [] } = {}) {
-    const session = await this.createSession();
-    if (!this.options.quiet) log(`model ${muted(`${session.model?.provider}/${session.model?.id}`)}`);
+    const rejected = [];
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.runOnce(prompt, followUps, rejected);
+      } catch (err) {
+        // A model picked automatically may be refused by the account (plan, billing): try the next one.
+        // A model named with -m is never swapped.
+        if (!(err instanceof ModelRejected) || this.options.model || attempt >= Agent.MAX_MODEL_ATTEMPTS) throw err;
+        warn(`${err.provider}/${err.id} was refused: ${ModelRejected.summary(err.message)}. Trying the next model`);
+        rejected.push(err);
+      }
+    }
+  }
+
+  async runOnce(prompt, followUps, rejected) {
+    const session = await this.createSession((m) => rejected.some((r) => r.covers(m)));
+    const { provider, id } = session.model || {};
+    if (!this.options.quiet) log(`model ${muted(`${provider}/${id}`)}`);
 
     let failed;
+    let progressed = false;
     const unsubscribe = session.subscribe((event) => {
+      if (event.type === 'tool_execution_start' || (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta')) progressed = true;
       failed = this.onEvent(event, failed);
     });
     const interrupt = () => session.abort();
     process.once('SIGINT', interrupt);
     try {
       await session.prompt(String(prompt));
+      if (failed && !progressed) throw new ModelRejected(provider, id, failed);
       for (const next of followUps) {
         if (failed) break;
         const text = await next(session.getLastAssistantText() || '');
@@ -101,7 +124,8 @@ export class Agent {
     process.stderr.write(`${event.parentToolCallId ? '    ' : '  '}${brand('›')} ${event.toolName} ${muted(short)}\n`);
   }
 
-  async createSession() {
+  /** @param {(model: { provider: string, id: string }) => boolean} [skip] models not to pick automatically */
+  async createSession(skip = () => false) {
     const { cwd, thinking, session: persist } = this.options;
     mkdirSync(this.dir, { recursive: true });
     this.addMdqToPath();
@@ -111,7 +135,7 @@ export class Agent {
     const { session } = await createAgentSession({
       cwd,
       agentDir: this.dir,
-      model: await this.resolveModel(modelRuntime),
+      model: await this.resolveModel(modelRuntime, skip),
       thinkingLevel: thinking,
       modelRuntime,
       resourceLoader,
@@ -142,10 +166,10 @@ export class Agent {
   }
 
   modelRuntime() {
-    return ModelRuntime.create({ authPath: join(this.dir, 'auth.json'), modelsPath: join(this.dir, 'models.json') });
+    return Auth.runtime();
   }
 
-  async resolveModel(runtime) {
+  async resolveModel(runtime, skip = () => false) {
     const spec = this.options.model;
     if (spec) {
       const slash = spec.indexOf('/');
@@ -156,15 +180,22 @@ export class Agent {
     }
     const available = await runtime.getAvailable();
     if (!available.length) {
-      throw new Error('No model credentials found. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or another provider key.');
+      throw new Error('No model credentials found. Run "requirementbot login", or set ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or another provider key.');
     }
+    const pick = Agent.candidates(available).find((m) => !skip(m));
+    if (!pick) throw new Error('Every available model was refused. Choose one with -m, or check the account\'s plan and billing.');
+    return pick;
+  }
+
+  /** Available models in the order they are tried: preferred families newest first, then the rest. */
+  static candidates(available) {
+    const ordered = [];
     for (const pattern of Agent.PREFERRED_MODELS) {
-      const match = available
+      ordered.push(...available
         .filter((m) => !m.id.includes(':') && pattern.test(`${m.provider}/${m.id}`))
-        .sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }))[0];
-      if (match) return match;
+        .sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true })));
     }
-    return available[0];
+    return [...new Set([...ordered, ...available])];
   }
 
   /** Bundled skills, pi-subagents skills and project skills; not the user's global skills. */
@@ -213,5 +244,36 @@ export class Agent {
       dir = parent;
     }
     return dir;
+  }
+}
+
+/**
+ * The first request failed before the model did anything. When the error names the model (e.g. "the
+ * 'gpt-6-sol' model is not supported"), only that model is skipped; otherwise the whole provider is
+ * (e.g. a subscription that needs extra usage).
+ */
+export class ModelRejected extends Error {
+  constructor(provider, id, message) {
+    super(message);
+    this.provider = provider;
+    this.id = id;
+    this.wholeProvider = !message.includes(id);
+  }
+
+  /** The readable part of a provider error: the `message` inside a JSON body, without a final period. */
+  static summary(message) {
+    const json = message.match(/\{[\s\S]*\}/)?.[0];
+    let text = message;
+    try {
+      const body = JSON.parse(json);
+      text = body?.error?.message || body?.message || message;
+    } catch {
+      // not JSON: keep the message as it is
+    }
+    return text.trim().replace(/\.+$/, '');
+  }
+
+  covers(model) {
+    return model.provider === this.provider && (this.wholeProvider || model.id === this.id);
   }
 }

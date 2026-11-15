@@ -1,5 +1,6 @@
 import { relative } from 'node:path';
 import { Agent } from '../agent/agent.js';
+import { CursorAgent } from '../agent/cursor-agent.js';
 import { Prompt } from '../agent/prompt.js';
 import { banner, brand, log, muted, warn } from '../branding.js';
 import { Command } from './command.js';
@@ -15,10 +16,17 @@ export class AgentCommand extends Command {
       .option('-v, --verbose', 'stream the agent output');
   }
 
-  agent(options, extra = {}) {
-    return new Agent({
+  /**
+   * The agent for the selected model: Cursor for `cursor/...`, pi otherwise. With no model chosen,
+   * pi's credentials win and Cursor is used only when it is the one provider signed in.
+   */
+  async agent(options, extra = {}) {
+    const model = options.model || this.config.model;
+    const useCursor = CursorAgent.handles(model)
+      || (!model && !(await Agent.models()).length && Boolean(await CursorAgent.apiKey()));
+    return new (useCursor ? CursorAgent : Agent)({
       cwd: this.cwd,
-      model: options.model || this.config.model,
+      model,
       thinking: options.thinking,
       mcp: options.mcp,
       session: options.session,
@@ -40,7 +48,7 @@ export class AgentCommand extends Command {
    */
   async generate(prompt, options, { tree, kind = 'wiki' }) {
     process.stderr.write(`${banner()}\n\n`);
-    const answer = await this.agent(options).run(prompt, {
+    const answer = await (await this.agent(options)).run(prompt, {
       followUps: [async () => {
         const problems = this.requirements.validate(tree, kind);
         if (!problems.length) return undefined;

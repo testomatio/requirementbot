@@ -16,7 +16,7 @@ export class Report extends AgentCommand {
   async run(words, options) {
     if (!this.requirements.exists) throw new Error(`No requirements in ${this.rel(this.requirements.root)}. Generate them first.`);
     const prompt = new Prompt('report', { question: words.join(' '), output: this.rel(this.requirements.root) });
-    const answer = (await this.agent(options, { quiet: !options.verbose }).run(prompt)).trim();
+    const answer = (await (await this.agent(options, { quiet: !options.verbose })).run(prompt)).trim();
     process.stdout.write(`${answer}\n`);
     if (options.file) writeFileSync(resolve(this.cwd, options.file), `${answer}\n`);
   }

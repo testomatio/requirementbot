@@ -4,6 +4,8 @@ import { Disconnect } from './disconnect.js';
 import { GenerateFromCode } from './generate-from-code.js';
 import { GenerateFromDocs } from './generate-from-docs.js';
 import { GenerateFromIssues } from './generate-from-issues.js';
+import { Login } from './login.js';
+import { Logout } from './logout.js';
 import { Models } from './models.js';
 import { Pull } from './pull.js';
 import { Push } from './push.js';
@@ -33,4 +35,6 @@ export const commands = [
   Pull,
   Skills,
   Models,
+  Login,
+  Logout,
 ];
