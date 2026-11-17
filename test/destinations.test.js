@@ -6,6 +6,46 @@ import { JiraSource } from '../src/sources/jira.js';
 import { Sources } from '../src/sources/index.js';
 import { Transports } from '../src/transports/index.js';
 
+/** Run `fn` with the given env vars set (undefined removes one), then restore them. */
+async function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  const set = (values) => Object.entries(values).forEach(([k, v]) => (v === undefined ? delete process.env[k] : (process.env[k] = v)));
+  set(vars);
+  try {
+    return await fn();
+  } finally {
+    set(saved);
+  }
+}
+
+const confluenceEnv = { CONFLUENCE_URL: 'https://acme.atlassian.net', CONFLUENCE_EMAIL: 'qa@acme.test', CONFLUENCE_TOKEN: 'token' };
+
+/** A Confluence source whose API answers from `pages` (path → response, or a status number for an error). */
+function stubConfluence(target, pages) {
+  const source = Sources.parse(`confluence:${target}`);
+  source.transport.api = async (path) => {
+    const answer = pages[path];
+    if (typeof answer === 'number') throw new Error(`GET https://acme.atlassian.net/wiki/rest/api${path} → ${answer} Not Found`);
+    if (!answer) throw new Error(`unexpected request ${path}`);
+    return answer;
+  };
+  return source;
+}
+
+/** A Notion source whose API returns `page` for the page id, or throws an error with the given code. */
+function stubNotion(page) {
+  const source = Sources.parse('notion:1f2e3d4c5b6a79881726354453627180');
+  source.transport._client = {
+    pages: {
+      retrieve: async () => {
+        if (typeof page === 'string') throw Object.assign(new Error(`Notion ${page}`), { code: page });
+        return page;
+      },
+    },
+  };
+  return source;
+}
+
 test('git destination keeps the ssh url and splits the branch', () => {
   const git = Transports.create('git:git@github.com:testomatio/doc-map.git#docs');
   assert.equal(git.kind, 'git');
@@ -61,4 +101,56 @@ test('jira target and incremental JQL', () => {
     JiraSource.withSince('project = QA AND statusCategory = Done ORDER BY created ASC', '2026-10-01T10:00:00Z'),
     '(project = QA AND statusCategory = Done) AND updated >= "2026-10-01" ORDER BY created ASC',
   );
+});
+
+test('confluence reports all missing env vars at once', async () => {
+  await withEnv({ CONFLUENCE_URL: undefined, CONFLUENCE_EMAIL: undefined, CONFLUENCE_TOKEN: undefined }, async () => {
+    const confluence = Transports.create('confluence:DOCS/1');
+    assert.throws(() => confluence.api('/content/1'), /CONFLUENCE_URL, CONFLUENCE_EMAIL, CONFLUENCE_TOKEN/);
+  });
+  await withEnv({ ...confluenceEnv, CONFLUENCE_URL: undefined }, async () => {
+    assert.throws(() => Transports.create('confluence:DOCS/1').api('/content/1'), /Missing environment variable\(s\): CONFLUENCE_URL$/);
+  });
+});
+
+test('confluence connect checks the page and returns its title', async () => {
+  await withEnv(confluenceEnv, async () => {
+    const source = stubConfluence('DOCS/123', { '/content/123?expand=space': { title: 'Product docs', space: { key: 'DOCS' } } });
+    assert.equal(await source.validate(), 'DOCS / Product docs');
+  });
+});
+
+test('confluence connect without a page id checks the space home page', async () => {
+  await withEnv(confluenceEnv, async () => {
+    const source = stubConfluence('DOCS', { '/space/DOCS?expand=homepage': { name: 'Docs', homepage: { id: '42', title: 'Docs home' } } });
+    assert.equal(await source.validate(), 'DOCS / Docs home');
+    await assert.rejects(stubConfluence('NOPE', { '/space/NOPE?expand=homepage': 404 }).validate(), /Space NOPE not found in Confluence/);
+  });
+});
+
+test('confluence connect fails on a missing or draft page and on a page from another space', async () => {
+  await withEnv(confluenceEnv, async () => {
+    await assert.rejects(stubConfluence('DOCS/7', { '/content/7?expand=space': 404 }).validate(), /Page 7 not found in Confluence \(draft pages/);
+    const other = stubConfluence('DOCS/8', { '/content/8?expand=space': { title: 'QA page', space: { key: 'QA' } } });
+    await assert.rejects(other.validate(), /Page 8 is in space QA, not DOCS/);
+  });
+});
+
+test('notion connect checks the page and returns its title', async () => {
+  const page = { properties: { title: { type: 'title', title: [{ plain_text: 'Product ' }, { plain_text: 'docs' }] } } };
+  assert.equal(await stubNotion(page).validate(), 'Product docs');
+  assert.equal(await stubNotion({ properties: {} }).validate(), '1f2e3d4c5b6a79881726354453627180');
+});
+
+test('notion connect fails on a page that is not shared, archived or behind a bad token', async () => {
+  await assert.rejects(stubNotion('object_not_found').validate(), /not found: check the id and share the page with the integration/);
+  await assert.rejects(stubNotion({ archived: true }).validate(), /archived or in trash/);
+  await assert.rejects(stubNotion({ in_trash: true }).validate(), /archived or in trash/);
+  await assert.rejects(stubNotion('unauthorized').validate(), /Notion unauthorized/);
+});
+
+test('notion connect reports a missing token', async () => {
+  await withEnv({ NOTION_TOKEN: undefined }, async () => {
+    await assert.rejects(Sources.parse('notion:1f2e3d4c5b6a79881726354453627180').validate(), /Missing environment variable\(s\): NOTION_TOKEN/);
+  });
 });
