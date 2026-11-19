@@ -5,10 +5,15 @@ import { Prompt } from '../src/agent/prompt.js';
 import { PROMPTS_DIR, SKILLS_DIR } from '../src/config.js';
 
 test('prompt fills values and partials and drops comments', () => {
-  const text = String(new Prompt('from-code', { mode: 'build', repo: '/repo', output: 'requirements/code' }));
+  const text = String(new Prompt('from-code', { mode: 'build', repo: '/repo', output: 'requirements/actual/repo' }));
   assert.ok(!text.includes('<!--'));
   assert.ok(!text.includes('{{'));
-  assert.ok(text.includes(`${SKILLS_DIR}/wiki-from-code/SKILL.md`));
+  assert.ok(text.includes(`${SKILLS_DIR}/requirements-from-code/SKILL.md`));
+  for (const name of ['from-issues', 'from-docs']) {
+    const prompt = String(new Prompt(name, { mode: 'build', name: 'x', kind: 'jira', dump: 'd', docs: 'd', scope: '{}', output: 'requirements/expected/x' }));
+    assert.ok(prompt.includes(`${SKILLS_DIR}/requirements-from-expected/SKILL.md`), name);
+    assert.ok(!prompt.includes('requirements-from-code'), name);
+  }
   assert.ok(text.includes('This run is non-interactive'));
 });
 

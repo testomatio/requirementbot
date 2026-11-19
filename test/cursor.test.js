@@ -51,7 +51,7 @@ test('API key comes from CURSOR_API_KEY, else from an unexpired stored login', a
 test('the first message carries the system prompt, bundled skills with paths, and mdq', () => {
   const preamble = new CursorAgent({ cwd: process.cwd() }).preamble();
   assert.match(preamble, /You are requirementbot by Testomat\.io/);
-  assert.match(preamble, /- wiki-from-code: .+ \(\/.+\/skills\/wiki-from-code\/SKILL\.md\)/);
+  assert.match(preamble, /- requirements-from-code: .+ \(\/.+\/skills\/requirements-from-code\/SKILL\.md\)/);
   assert.match(preamble, /mdq/);
   for (const skill of CursorAgent.skills()) assert.ok(skill.name && skill.description, skill.path);
 });

@@ -1,4 +1,4 @@
-# Product wiki
+# Product requirements
 
 Baseline: abc123
 

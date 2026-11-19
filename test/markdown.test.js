@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,16 +13,16 @@ const requirements = new Requirements(fixtures, fixtures);
 
 test('query finds High impact mismatches across files', () => {
   const matches = requirements.query('section("Impact") paragraph(~"High")');
-  assert.deepEqual(matches.map((m) => m.file), ['code/mismatches/card-limit.md']);
+  assert.deepEqual(matches.map((m) => m.file), ['actual/shop/mismatches/card-limit.md']);
 });
 
 test('tables come back as rows', () => {
-  const [match] = requirements.query('section("Sources") table', [join(fixtures, 'code', 'mismatches', 'card-limit.md')], { json: true });
+  const [match] = requirements.query('section("Sources") table', [join(fixtures, 'actual', 'shop', 'mismatches', 'card-limit.md')], { json: true });
   assert.equal(match.rows[0].Source, 'Code (actual)');
 });
 
 test('validation passes on a complete tree and reports missing sections', () => {
-  assert.deepEqual(requirements.validate(requirements.codeDir), []);
+  assert.deepEqual(requirements.validate(requirements.actualDir('shop')), []);
   const dir = mkdtempSync(join(tmpdir(), 'rb-'));
   mkdirSync(join(dir, 'features'));
   writeFileSync(join(dir, 'features', 'empty.md'), '# Empty\n\nNo behaviors yet.\n');
@@ -31,9 +31,40 @@ test('validation passes on a complete tree and reports missing sections', () => 
   assert.ok(problems.some((p) => p.includes('missing "## Behaviors"')));
 });
 
+test('source folders live in actual/ and expected/ only', () => {
+  const root = mkdtempSync(join(tmpdir(), 'rb-'));
+  const local = new Requirements(root, root);
+  assert.equal(local.actualDir('shop'), join(root, 'actual', 'shop'));
+  assert.equal(local.expectedDir('jira-abc'), join(root, 'expected', 'jira-abc'));
+  for (const dir of [local.actualDir('shop'), local.expectedDir('jira-abc'), join(root, 'issues', 'old')]) {
+    mkdirSync(join(dir, 'features', '.catalog'), { recursive: true });
+    writeFileSync(join(dir, 'README.md'), `# ${dir.split('/').pop()} title\n`);
+  }
+  assert.deepEqual(local.catalogs().map((c) => c.name), ['shop', 'jira-abc']);
+  local.writeIndex();
+  const index = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.match(index, /## Actual: how it works now\n\n- \[shop title\]\(actual\/shop\/README\.md\)/);
+  assert.match(index, /## Expected: what was intended to be built\n\n- \[jira-abc title\]\(expected\/jira-abc\/README\.md\)/);
+  assert.ok(!index.includes('issues/old'));
+  assert.ok(!index.includes('## Mismatches'));
+});
+
+test('index lists mismatches inside sources and between sources', () => {
+  const root = mkdtempSync(join(tmpdir(), 'rb-'));
+  const local = new Requirements(root, root);
+  for (const dir of [join(local.actualDir('shop'), 'mismatches'), join(local.expectedDir('jira-abc'), 'mismatches'), local.mismatchesDir]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'README.md'), '# Mismatches\n');
+  }
+  local.writeIndex();
+  const index = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.match(index, /## Mismatches inside sources\n\n- \[shop\]\(actual\/shop\/mismatches\/README\.md\)\n- \[jira-abc\]\(expected\/jira-abc\/mismatches\/README\.md\)/);
+  assert.match(index, /## Mismatches between sources\n\n- \[Mismatches\]\(mismatches\/README\.md\)/);
+});
+
 test('page tree reads folders as pages and writes them back', () => {
-  const tree = PageTree.read(requirements.codeDir);
-  assert.equal(tree.title, 'Product wiki');
+  const tree = PageTree.read(requirements.actualDir('shop'));
+  assert.equal(tree.title, 'Product requirements');
   assert.deepEqual(tree.children.map((c) => c.path), ['features/README.md', 'mismatches/README.md']);
   const out = mkdtempSync(join(tmpdir(), 'rb-'));
   tree.write(out);

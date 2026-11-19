@@ -9,5 +9,6 @@ Copied from [testomatio/skills](https://github.com/testomatio/skills/tree/e1cf03
 - qa-pr-requirements-analyzer
 - qa-requirement-reviewer
 - qa-thinking
-- wiki-from-code
+- requirements-from-code (renamed here from upstream `wiki-from-code`: `skills:update` brings back the old name)
+- requirements-from-expected (local only, not yet in testomatio/skills: `skills:update` removes it)
 - write-user-story

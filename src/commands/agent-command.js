@@ -44,9 +44,9 @@ export class AgentCommand extends Command {
    * Run a generating prompt, check the produced tree once, and send the agent back to fix
    * missing sections. Prints the agent's report to stdout.
    * @param {Prompt} prompt
-   * @param {{ tree: string, kind?: 'wiki'|'product-mismatches' }} target
+   * @param {{ tree: string, kind?: 'source'|'product-mismatches' }} target
    */
-  async generate(prompt, options, { tree, kind = 'wiki' }) {
+  async generate(prompt, options, { tree, kind = 'source' }) {
     process.stderr.write(`${banner()}\n\n`);
     const answer = await (await this.agent(options)).run(prompt, {
       followUps: [async () => {

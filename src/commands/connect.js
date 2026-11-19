@@ -10,16 +10,16 @@ export class Connect extends Command {
     return cmd
       .argument('<source>', Sources.usage)
       .option('--name <name>', 'source name (default derived from the target)')
-      .option('--state <state>', 'GitHub: issue state (open, closed, all)')
       .option('--labels <labels>', 'GitHub: comma-separated labels')
       .option('--state-reason <reason>', 'GitHub: only closed issues with this reason, e.g. completed')
-      .option('--jql <jql>', 'Jira: JQL query (default: project issues in Done status)')
+      .option('--jql <jql>', 'Jira: JQL query (default: project issues); always narrowed to resolved issues')
       .option('--limit <n>', 'maximum issues to fetch', Number)
-      .option('--comments', 'include issue comments');
+      .option('--no-comments', 'leave issue comments out');
   }
 
   async run(value, options) {
     const { name: customName, ...flags } = options;
+    if (flags.comments !== false) delete flags.comments;
     const scope = Object.fromEntries(Object.entries(flags).filter(([, v]) => v !== undefined));
     const source = Sources.parse(value, scope);
     const name = customName || source.defaultName;

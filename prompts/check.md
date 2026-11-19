@@ -8,7 +8,7 @@ Use the `detect-product-mismatches` skill (`{{skills}}/detect-product-mismatches
 
 {{catalogs}}
 
-The catalogs and feature pages already exist at these paths. Reference them where they are instead of copying them into `sources/`, and list them in `sources/README.md` with links.
+The catalogs and feature pages already exist at these paths. Read them where they are, and link to them from the mismatches README.
 
 {{> subagents}}
 
