@@ -5,7 +5,8 @@ import { Adf } from './adf.js';
 import { Source } from './source.js';
 
 /**
- * `jira:<site>/<PROJECT>` — issues matching a JQL query (default: the project's Done issues).
+ * `jira:<site>/<PROJECT>` — resolved issues matching a JQL query (default: the project's issues).
+ * Unresolved issues are never fetched: every query is narrowed to `statusCategory = Done`.
  * Jira Cloud: JIRA_EMAIL + JIRA_TOKEN. Server/Data Center: JIRA_TOKEN as a personal access token.
  */
 export class JiraSource extends Source {
@@ -13,7 +14,7 @@ export class JiraSource extends Source {
   static type = 'issues';
   static usage = 'jira:<site>/<PROJECT>';
   static defaultScope = { jql: '', limit: 500, comments: true };
-  static FIELDS = ['summary', 'description', 'status', 'issuetype', 'priority', 'labels', 'parent', 'created', 'updated', 'resolutiondate', 'resolution', 'comment'];
+  static FIELDS = ['summary', 'description', 'status', 'issuetype', 'priority', 'labels', 'parent', 'created', 'updated', 'resolutiondate', 'resolution', 'comment', 'issuelinks', 'subtasks'];
 
   constructor(target, scope) {
     super(target, scope);
@@ -38,7 +39,8 @@ export class JiraSource extends Source {
   }
 
   async fetch(dir, { since } = {}) {
-    const jql = JiraSource.withSince(this.scope.jql || `project = ${this.project} AND statusCategory = Done ORDER BY created ASC`, since);
+    const query = this.scope.jql || `project = ${this.project} ORDER BY created ASC`;
+    const jql = JiraSource.withSince(JiraSource.and(query, 'statusCategory = Done'), since);
     const limit = Number(this.scope.limit) || 500;
     let written = 0;
     let nextPageToken;
@@ -49,7 +51,7 @@ export class JiraSource extends Source {
         : await this.api('/search', { method: 'POST', json: { jql, fields: JiraSource.FIELDS, maxResults: 100, startAt } });
       for (const issue of page.issues || []) {
         if (written >= limit) break;
-        this.write(dir, issue);
+        await this.write(dir, issue);
         written++;
       }
       startAt += page.issues?.length || 0;
@@ -60,11 +62,11 @@ export class JiraSource extends Source {
     return written;
   }
 
-  write(dir, issue) {
+  async write(dir, issue) {
     const f = issue.fields;
     const body = [`# ${issue.key} ${f.summary}`, '', Adf.toMarkdown(f.description) || '_No description._'];
     if (this.scope.comments !== false) {
-      for (const c of f.comment?.comments || []) body.push('', `## Comment by ${c.author?.displayName} on ${c.created?.slice(0, 10)}`, '', Adf.toMarkdown(c.body));
+      for (const c of await this.comments(issue)) body.push('', `## Comment by ${c.author?.displayName} on ${c.created?.slice(0, 10)}`, '', Adf.toMarkdown(c.body));
     }
     writeMarkdown(join(dir, `${issue.key}-${slugify(f.summary)}.md`), {
       key: issue.key,
@@ -75,11 +77,42 @@ export class JiraSource extends Source {
       priority: f.priority?.name,
       labels: f.labels,
       parent: f.parent?.key,
+      links: JiraSource.links(f.issuelinks),
+      subtasks: (f.subtasks || []).map((t) => JiraSource.compact({ key: t.key, title: t.fields?.summary, status: t.fields?.status?.name })),
       created: f.created,
       updated: f.updated,
       resolved: f.resolutiondate,
       url: `${this.baseUrl}/browse/${issue.key}`,
     }, body.join('\n'));
+  }
+
+  /** Every comment of the issue: search results may hold only the first ones. */
+  async comments(issue) {
+    const first = issue.fields.comment || {};
+    const comments = [...(first.comments || [])];
+    while (first.total > comments.length) {
+      const page = await this.api(`/issue/${issue.key}/comment?startAt=${comments.length}&maxResults=100`);
+      if (!page.comments?.length) break;
+      comments.push(...page.comments);
+    }
+    return comments;
+  }
+
+  /** Issue links as `{ relation, key, title, status }`, the relation read from this issue's side. */
+  static links(issuelinks = []) {
+    return issuelinks.map((link) => {
+      const other = link.outwardIssue || link.inwardIssue;
+      return JiraSource.compact({
+        relation: link.outwardIssue ? link.type?.outward : link.type?.inward,
+        key: other?.key,
+        title: other?.fields?.summary,
+        status: other?.fields?.status?.name,
+      });
+    }).filter((link) => link.key);
+  }
+
+  static compact(object) {
+    return Object.fromEntries(Object.entries(object).filter(([, v]) => v !== undefined && v !== null));
   }
 
   api(path, options = {}) {
@@ -91,8 +124,12 @@ export class JiraSource extends Source {
 
   /** Add `updated >= since` to a JQL query, keeping its ORDER BY. */
   static withSince(jql, since) {
-    if (!since) return jql;
+    return since ? JiraSource.and(jql, `updated >= "${since.slice(0, 10)}"`) : jql;
+  }
+
+  /** Add a condition to a JQL query, keeping its ORDER BY. */
+  static and(jql, condition) {
     const [, filter, order = ''] = jql.match(/^(.*?)(\s+ORDER BY\s+.*)?$/is);
-    return `(${filter.trim()}) AND updated >= "${since.slice(0, 10)}"${order}`;
+    return filter.trim() ? `(${filter.trim()}) AND ${condition}${order}` : `${condition}${order}`;
   }
 }

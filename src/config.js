@@ -39,12 +39,12 @@ export class Config {
     return join(this.cwd, Config.DIR_NAME);
   }
 
-  get file() {
-    return join(this.dir, 'config.json');
-  }
-
   get cacheDir() {
     return join(this.dir, 'cache');
+  }
+
+  get file() {
+    return join(this.dir, 'config.json');
   }
 
   get outputDir() {

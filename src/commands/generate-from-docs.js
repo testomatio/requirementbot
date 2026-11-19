@@ -16,7 +16,7 @@ export class GenerateFromDocs extends AgentCommand {
 
   async run(path, options) {
     for (const { name, docs } of await this.docs(path)) {
-      const tree = this.requirements.docsDir(name);
+      const tree = this.requirements.expectedDir(name);
       const prompt = new Prompt('from-docs', { mode: this.mode, name, docs: this.rel(docs), output: this.rel(tree) });
       await this.generate(prompt, options, { tree });
     }

@@ -8,7 +8,7 @@ requirements/
     {source-name}/                 e.g. `jira-{project-name}`
       README.md                    source summary: source name, scope, sitemap, open questions
       features/                    one page per feature, its requirements (aggregated from source items)
-        {area}/                    used for grouping features; optional; multi-level (depending on complexity)
+        {area}/                    area: related features; optional; multi-level (depending on complexity)
           {feature}.md             feature name, its requirements, its status
           .catalog/                catalog of features (for navigation, search; used by AI mostly)
       .source/                     raw source content (issues, pages, etc.)
@@ -19,7 +19,7 @@ requirements/
       mismatches/                  contradictions inside this source
 
   actual/                          how it works now
-    {repo-name}/
+    {source-name}/
       README.md                    summary
       features/
         {area}/

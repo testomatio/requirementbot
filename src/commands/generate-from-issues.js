@@ -26,7 +26,7 @@ export class GenerateFromIssues extends AgentCommand {
       entry.lastFetch = startedAt;
       this.config.save();
 
-      const tree = this.requirements.issuesDir(name);
+      const tree = this.requirements.expectedDir(name);
       const prompt = new Prompt('from-issues', {
         mode: this.mode,
         name,

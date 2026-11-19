@@ -27,13 +27,18 @@ Everything is written to `requirements/` (change it with `-o <dir>`):
 ```
 requirements/
   README.md            index
-  code/                generate:from-code
-    features/          one page per feature, Behaviors section
-    mismatches/        code vs. claims in the repo
-  issues/<source>/     generate:from-issues
-  docs/<source>/       generate:from-docs
+  actual/              how it works now
+    <repo>/            generate:from-code
+      features/        one page per feature, Behaviors section
+      mismatches/      code vs. claims in the repo
+  expected/            what was intended to be built
+    <source>/          generate:from-issues, generate:from-docs
+      features/        one page per feature, Behaviors section
+      mismatches/      contradictions inside this source
   mismatches/          check: mismatches between sources
 ```
+
+`actual` and `expected` are fixed names: every source folder is inside one of them. `<repo>` is the name of the repository folder, `<source>` the name of the connected source or docs folder. See [docs/structure.md](docs/structure.md).
 
 After each run, requirementbot checks that every page has the sections the skill requires, and sends the agent back once to fix any that are missing.
 
@@ -87,14 +92,14 @@ npx requirementbot generate:from-code . -m cursor/claude-sonnet-5 # any id from 
 ## Connect sources
 
 ```bash
-npx requirementbot connect github:https://github.com/myorg/mycode --state closed --state-reason completed
-npx requirementbot connect jira:https://acme.atlassian.net/PROJ --jql 'project = PROJ AND statusCategory = Done'
+npx requirementbot connect github:https://github.com/myorg/mycode --state-reason completed
+npx requirementbot connect jira:https://acme.atlassian.net/PROJ --jql 'project = PROJ AND component = Payments'
 npx requirementbot connect confluence:DOCS/123456
 npx requirementbot connect notion:https://www.notion.so/acme/Product-docs-1f2e3d4c5b6a79881726354453627180
 npx requirementbot sources
 ```
 
-The scope (state, labels, JQL, limit) is stored in `.requirementbot/config.json`, so later runs never stop to ask. Issues are downloaded as markdown into `.requirementbot/cache/` before the agent starts. The agent reads files and makes no network calls of its own.
+Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done status category, whatever the query. Issues that built nothing are left out: GitHub "not planned" and "duplicate" when fetched; Jira resolutions such as Won't Do or Duplicate by the agent, since resolution names vary per instance. The scope (labels, state reason, JQL, limit) is stored in `.requirementbot/config.json`, so later runs never stop to ask. Issues are downloaded as markdown into `.requirementbot/cache/` before the agent starts. The agent reads files and makes no network calls of its own.
 
 | Source | Credentials |
 | --- | --- |
@@ -132,7 +137,7 @@ Confluence and Notion page ids are remembered in `.requirementbot/<kind>-pages.j
 ```bash
 npx requirementbot query 'section("Impact") paragraph(~"High")'
 npx requirementbot query --count 'section("Behaviors") item'
-npx requirementbot query --json 'section("Sources") table' requirements/code/mismatches
+npx requirementbot query --json 'section("Sources") table' requirements/actual/<repo>/mismatches
 ```
 
 `report` asks the agent, which also uses mdq, for a short markdown answer:
