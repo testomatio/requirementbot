@@ -37,7 +37,9 @@ export class ConfluenceTransport extends Transport {
     } finally {
       ids.save();
     }
-    log(`Pushed ${pages.length} page(s) to ${this.baseUrl}/pages/viewpage.action?pageId=${ids.get(tree.path)}`);
+    const rootId = ids.get(tree.path);
+    log(`Pushed ${pages.length} page(s) to ${this.baseUrl}/pages/viewpage.action?pageId=${rootId}`);
+    log(`Requirements page id: ${rootId}`);
   }
 
   async upsert(node, parentId, ids, titles) {
@@ -86,7 +88,7 @@ export class ConfluenceTransport extends Transport {
   }
 
   api(path, options = {}) {
-    const [email, token] = requireEnv('CONFLUENCE_EMAIL', 'CONFLUENCE_TOKEN');
+    const [, email, token] = requireEnv('CONFLUENCE_URL', 'CONFLUENCE_EMAIL', 'CONFLUENCE_TOKEN');
     return request(`${this.baseUrl}/rest/api${path}`, { ...options, headers: { Authorization: `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}` } });
   }
 
