@@ -15,11 +15,11 @@ npx requirementbot push github:testomatio/doc-map
 
 | Command | What it does |
 | --- | --- |
-| `generate:from-code [path]` | Builds a wiki from the code: feature catalog, feature pages with behaviors, and mismatches between code and comments, docs, specs and configs. Skill: `wiki-from-code`. |
-| `update:from-code [path]` | Updates only what changed since the baseline commit recorded in the wiki. |
-| `generate:from-issues` | Fetches issues from connected trackers and builds feature pages from them. Skill: `catalog-features`. |
+| `generate:from-code [path]` | Builds requirements from the code: feature catalog, feature pages with behaviors, and mismatches between code and comments, docs, specs and configs. Skill: `requirements-from-code`. |
+| `update:from-code [path]` | Updates only what changed since the baseline commit recorded in the requirements. |
+| `generate:from-issues` | Fetches issues from connected trackers and builds feature pages and mismatches inside the source from them. Skill: `requirements-from-expected`. |
 | `update:from-issues` | Fetches only issues changed since the last run and updates the pages. |
-| `generate:from-docs [path]` | Builds feature pages from a docs folder, or from connected Confluence/Notion spaces. |
+| `generate:from-docs [path]` | Builds feature pages from a docs folder, or from connected Confluence/Notion spaces. Skill: `requirements-from-expected`. |
 | `check` | Compares code, issues and docs and records what disagrees, what is not implemented, and what is undocumented. Skill: `detect-product-mismatches`. |
 
 Everything is written to `requirements/` (change it with `-o <dir>`):
@@ -99,7 +99,7 @@ npx requirementbot connect notion:https://www.notion.so/acme/Product-docs-1f2e3d
 npx requirementbot sources
 ```
 
-Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done status category, whatever the query. Issues that built nothing are left out: GitHub "not planned" and "duplicate" when fetched; Jira resolutions such as Won't Do or Duplicate by the agent, since resolution names vary per instance. The scope (labels, state reason, JQL, limit) is stored in `.requirementbot/config.json`, so later runs never stop to ask. Issues are downloaded as markdown into `.requirementbot/cache/` before the agent starts. The agent reads files and makes no network calls of its own.
+Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done status category, whatever the query. Issues that built nothing are left out: GitHub "not planned" and "duplicate" when fetched; Jira resolutions such as Won't Do or Duplicate by the agent, since resolution names vary per instance. Each issue is saved with every comment, its linked issues (Jira issue links; GitHub `#123` mentions in the body and comments) and its sub-tasks; `--no-comments` leaves comments out. The scope (labels, state reason, JQL, limit) is stored in `.requirementbot/config.json`, so later runs never stop to ask. Issues are downloaded as markdown into `.requirementbot/cache/` before the agent starts. The agent reads files and makes no network calls of its own.
 
 | Source | Credentials |
 | --- | --- |
