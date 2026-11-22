@@ -46,48 +46,26 @@ Agent options for every generating command:
 
 | Option | |
 | --- | --- |
-| `-m, --model <provider/id>` | Model, e.g. `anthropic/claude-sonnet-5-5`. Default: the newest Claude Sonnet you have a key for. `cursor/<id>` runs Cursor's agent. `requirementbot models` lists them. Also `REQUIREMENTBOT_MODEL` or `"model"` in config. |
+| `-m, --model <provider/id>` | Model, e.g. `anthropic/claude-sonnet-5-5`. Default: the newest Claude Sonnet you have a key for. `requirementbot models` lists them. Also `REQUIREMENTBOT_MODEL` or `"model"` in config. |
 | `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`. |
 | `--no-mcp` | Do not connect MCP servers. |
 | `--session` | Keep the agent transcript in `.requirementbot/sessions/`. |
 | `-v, --verbose` | Stream the agent's text. |
 
-## Sign in to a model provider
+## Model API keys
 
-An API key in the environment is enough (see the top of this page). To use a subscription instead, sign in once:
+requirementbot uses provider API keys only. Set one in the environment (see the top of this page), or store it once:
 
 ```bash
-npx requirementbot login anthropic          # Claude Pro/Max, the subscription Claude Code uses
-npx requirementbot login codex              # ChatGPT Plus/Pro through the Codex sign-in (same as `login openai-codex`)
-npx requirementbot login cursor             # Cursor subscription, runs Cursor's own agent
-npx requirementbot login github-copilot
-npx requirementbot login                    # pick from a list
-npx requirementbot login anthropic --api-key   # store an API key instead of using the environment
-npx requirementbot login --list             # providers and what is stored
+npx requirementbot login anthropic    # asks for the key and stores it
+npx requirementbot login              # pick the provider from a list
+npx requirementbot login --list       # providers and what is stored
 npx requirementbot logout anthropic
 ```
 
-`claude`, `codex`, `chatgpt`, `copilot` and `grok` are accepted as provider names. `chatgpt` (`openai`) is OpenAI's newer Sign in with ChatGPT; some accounts get `invalid_grant` from it, and `codex` works for them. With a ChatGPT plan, Codex serves only some models (for example `openai-codex/gpt-6-luna`, not `gpt-6.1-sol`).
+Keys are stored in `~/.requirementbot/agent/auth.json`; keep that file private. A stored key wins over environment variables. In CI, set the key in the environment.
 
-With no `-m`, requirementbot tries the preferred models in order, and when the account refuses one on the first request (a model outside the plan, a subscription that needs extra usage) it says so and moves to the next. A model given with `-m` is never swapped.
-
-`login` opens the provider's sign-in page in your browser (`--no-browser` only prints the URL; for Claude, choose "Copy code login" on a machine without a browser). Credentials are stored in `~/.requirementbot/agent/auth.json` and refreshed automatically; keep that file private. A stored credential wins over environment variables.
-
-With a Claude Pro/Max sign-in, Anthropic bills requests from third-party apps such as requirementbot to the account's extra usage, not to the plan's included limits. Turn on extra usage at claude.ai/settings/usage, or requests fail with "Third-party apps now draw from your extra usage".
-
-In CI, where nobody can sign in, set the provider's API key, `ANTHROPIC_OAUTH_TOKEN` with a token from `claude setup-token` for a Claude subscription, or `CURSOR_API_KEY` (a user or service account key from the Cursor dashboard). Check your provider's terms before using a personal subscription in shared automation.
-
-### Cursor
-
-Cursor has no model API for other agents, so requirementbot hands the whole run to Cursor's local agent through the [Cursor SDK](https://cursor.com/docs/sdk/typescript). It reads and writes this folder, gets the same prompts, bundled skills, mdq and MCP servers, and is billed to your Cursor plan like a run from the IDE.
-
-```bash
-npx requirementbot login cursor
-npx requirementbot generate:from-code . -m cursor                 # the newest Composer model
-npx requirementbot generate:from-code . -m cursor/claude-sonnet-5 # any id from `requirementbot models`
-```
-
-`login cursor` mints a Cursor API key (valid 90 days, listed and revocable in the Cursor dashboard) and stores it in `~/.requirementbot/agent/cursor-auth.json`. With no `-m`, Cursor is used only when no other provider is signed in. `--thinking` does not apply to Cursor.
+With no `-m`, requirementbot tries the preferred models in order, and when the account refuses one on the first request (a model the account cannot access, no credit left) it says so and moves to the next. A model given with `-m` is never swapped.
 
 ## Connect sources
 
@@ -192,7 +170,7 @@ Code layout:
 
 ```
 src/commands/      one class per CLI command (Command, AgentCommand base classes)
-src/agent/         Agent (pi session + run loop), CursorAgent (same contract on @cursor/sdk), Prompt (prompts/*.md loader), Auth (provider login)
+src/agent/         Agent (pi session + run loop), Prompt (prompts/*.md loader), Auth (provider API keys)
 src/sources/       Source base class: GitHubSource, JiraSource, ConfluenceSource, NotionSource
 src/transports/    Transport base class: GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport
 src/requirements.js  the output folder: mdq queries, structure checks, index

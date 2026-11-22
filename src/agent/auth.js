@@ -1,20 +1,15 @@
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { brand, log, muted } from '../branding.js';
+import { muted } from '../branding.js';
 import { Config } from '../config.js';
 
 /**
- * Credentials for model providers, stored in the agent home (`~/.requirementbot/agent/auth.json`).
- * Login flows (Claude Pro/Max, ChatGPT, GitHub Copilot, API keys) come from pi.
+ * Provider API keys, stored in the agent home (`~/.requirementbot/agent/auth.json`).
+ * Only API keys are supported: subscription (OAuth) sign-ins are not used.
  */
 export class Auth {
-  /** Names people use for a subscription, mapped to pi provider ids. */
-  static ALIASES = { claude: 'anthropic', codex: 'openai-codex', chatgpt: 'openai', copilot: 'github-copilot', grok: 'xai' };
-
   /** @param {ModelRuntime} runtime */
   constructor(runtime) {
     this.runtime = runtime;
@@ -31,59 +26,44 @@ export class Auth {
     return new Auth(await Auth.runtime());
   }
 
-  /** Providers that can log in with `type`, subscriptions first. */
-  providers(type = 'oauth') {
+  /**
+   * Models backed by an API key, as pi models. Providers signed in with a stored OAuth
+   * credential (a subscription) are left out.
+   * @param {ModelRuntime} runtime
+   */
+  static async available(runtime) {
+    return (await runtime.getAvailable()).filter((m) => !runtime.isUsingOAuth(m.provider));
+  }
+
+  /** Providers that accept an API key. */
+  providers() {
     return this.runtime
       .getProviders()
-      .filter((p) => (type === 'oauth' ? p.auth?.oauth : p.auth?.apiKey?.login))
-      .map((p) => {
-        const method = type === 'oauth' ? p.auth.oauth : p.auth.apiKey;
-        return { id: p.id, label: method.name, subscription: Boolean(type === 'oauth' && method.isSubscription) };
-      })
-      .sort((a, b) => Number(b.subscription) - Number(a.subscription) || a.id.localeCompare(b.id));
+      .filter((p) => p.auth?.apiKey?.login)
+      .map((p) => ({ id: p.id, label: p.auth.apiKey.name }))
+      .sort((a, b) => a.id.localeCompare(b.id));
   }
 
   /**
-   * Run a provider's login flow and store the credential.
+   * Ask for a provider's API key and store it.
    * @param {string|undefined} providerId asked through `interaction` when missing
-   * @param {'oauth'|'api_key'} type
    * @param {import('@earendil-works/pi-ai').AuthInteraction} interaction
    */
-  async login(providerId, type, interaction) {
-    const providers = this.providers(type);
-    if (!providers.length) throw new Error(`No providers support ${type} login`);
+  async login(providerId, interaction) {
+    const providers = this.providers();
+    if (!providers.length) throw new Error('No providers support API key login');
     const id = providerId || (await interaction.prompt({
       type: 'select',
       message: 'Select a provider:',
-      options: providers.map((p) => ({ id: p.id, label: p.label, description: p.subscription ? 'subscription' : undefined })),
+      options: providers.map((p) => ({ id: p.id, label: p.label })),
     }));
-    const provider = providers.find((p) => p.id === (Auth.ALIASES[id] || id));
-    if (!provider) {
-      const kind = type === 'oauth' ? 'OAuth or subscription' : 'API key';
-      throw new Error(`"${id}" does not support ${kind} login. Choose one of: ${providers.map((p) => p.id).join(', ')}`);
-    }
-    await this.runtime.login(provider.id, type, interaction, { agentName: 'requirementbot', getDeviceId: () => Auth.deviceId() });
+    const provider = providers.find((p) => p.id === id);
+    if (!provider) throw new Error(`"${id}" does not support API key login. Choose one of: ${providers.map((p) => p.id).join(', ')}`);
+    await this.runtime.login(provider.id, 'api_key', interaction, { agentName: 'requirementbot' });
     return provider;
   }
 
-  /**
-   * A stable UUID for this installation, created on first use. Sign in with ChatGPT registers the
-   * app with OpenAI under it, so it must not change between logins.
-   */
-  static deviceId() {
-    const path = join(Config.agentDir(), 'device-id');
-    if (existsSync(path)) {
-      const id = readFileSync(path, 'utf8').trim();
-      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
-    }
-    const id = randomUUID();
-    mkdirSync(Config.agentDir(), { recursive: true });
-    writeFileSync(path, `${id}\n`);
-    return id;
-  }
-
-  async logout(name) {
-    const providerId = Auth.ALIASES[name] || name;
+  async logout(providerId) {
     const stored = await this.credentials();
     if (!stored.some((c) => c.providerId === providerId)) {
       const names = stored.map((c) => c.providerId);
@@ -94,26 +74,21 @@ export class Auth {
 
   /** Credentials stored in auth.json (not environment variables). */
   async credentials() {
-    return (await this.runtime.listCredentials()).map(({ providerId, type }) => ({
-      providerId,
-      type,
-      subscription: type === 'oauth' && this.runtime.isUsingSubscription(providerId),
-    }));
+    return (await this.runtime.listCredentials()).map(({ providerId, type }) => ({ providerId, type }));
   }
 }
 
 /**
- * Answers pi's login prompts in a terminal. Messages go to stderr so stdout stays clean;
+ * Answers pi's API key prompts in a terminal. Messages go to stderr so stdout stays clean;
  * answers are read from `input`.
  */
 export class TerminalInteraction {
   /**
-   * @param {{ input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream, browser?: boolean, signal?: AbortSignal }} [options]
+   * @param {{ input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream, signal?: AbortSignal }} [options]
    */
-  constructor({ input = process.stdin, output = process.stderr, browser = true, signal } = {}) {
+  constructor({ input = process.stdin, output = process.stderr, signal } = {}) {
     this.input = input;
     this.output = output;
-    this.browser = browser;
     this.signal = signal;
     // pi copies the interaction with a spread, which keeps own properties only.
     this.prompt = this.prompt.bind(this);
@@ -121,35 +96,20 @@ export class TerminalInteraction {
   }
 
   notify(event) {
-    if (event.type === 'auth_url') {
-      this.write(`\n${event.instructions || 'Open this URL to sign in:'}\n${brand(event.url)}\n\n`);
-      if (this.browser) openBrowser(event.url);
-    } else if (event.type === 'device_code') {
-      this.write(`\nOpen ${brand(event.verificationUri)} and enter the code ${brand.bold(event.userCode)}\n\n`);
-      if (this.browser) openBrowser(event.verificationUri);
-    } else if (event.type === 'info') {
-      log(event.message);
-      for (const link of event.links || []) this.write(`  ${link.label ? `${link.label}: ` : ''}${brand(link.url)}\n`);
-    } else if (event.type === 'progress') {
-      log(muted(event.message));
-    }
+    if (event.type === 'info' || event.type === 'progress') this.write(`${muted(event.message)}\n`);
   }
 
   async prompt(prompt) {
     if (prompt.type === 'select') return this.select(prompt);
-    // A URL placeholder (e.g. the bare callback address) reads like a link to open; show only plain hints.
-    const hint = prompt.placeholder && !/^https?:\/\//.test(prompt.placeholder) ? muted(` (${prompt.placeholder})`) : '';
-    const answer = await this.ask(`${prompt.message}${hint} `, {
-      secret: prompt.type === 'secret',
-      signal: prompt.signal,
-    });
-    if (!answer && prompt.type !== 'manual_code') throw new Error('Login cancelled: no value entered');
+    const hint = prompt.placeholder ? muted(` (${prompt.placeholder})`) : '';
+    const answer = await this.ask(`${prompt.message}${hint} `, { secret: prompt.type === 'secret', signal: prompt.signal });
+    if (!answer) throw new Error('Login cancelled: no value entered');
     return answer;
   }
 
   async select({ message, options, signal }) {
     this.write(`${message}\n`);
-    options.forEach((o, i) => this.write(`  ${brand(String(i + 1))}. ${o.label}${o.description ? muted(` (${o.description})`) : ''}\n`));
+    options.forEach((o, i) => this.write(`  ${i + 1}. ${o.label}${o.description ? muted(` (${o.description})`) : ''}\n`));
     const answer = await this.ask(`Choice ${muted('[1]')}: `, { signal });
     if (!answer) return options[0].id;
     const index = Number(answer) - 1;
@@ -161,7 +121,7 @@ export class TerminalInteraction {
   /** Read one line. Rejects when `signal` (or the whole login's signal) aborts. */
   ask(question, { secret = false, signal } = {}) {
     if (this.input === process.stdin && !process.stdin.isTTY) {
-      return Promise.reject(new Error('Login needs an interactive terminal. In CI, set the provider API key or ANTHROPIC_OAUTH_TOKEN instead.'));
+      return Promise.reject(new Error('Login needs an interactive terminal. In CI, set the provider API key in the environment instead.'));
     }
     const rl = createInterface({ input: this.input, output: this.output, terminal: Boolean(this.input.isTTY) });
     if (secret) {
@@ -172,7 +132,7 @@ export class TerminalInteraction {
     return new Promise((resolve, reject) => {
       const abort = (shown = true) => {
         rl.close();
-        if (shown) this.write('\n'); // e.g. the browser callback answered, so end the unanswered prompt line
+        if (shown) this.write('\n');
         reject(new Error('Login prompt aborted'));
       };
       if (signals.some((s) => s.aborted)) return abort(false);
@@ -188,19 +148,5 @@ export class TerminalInteraction {
 
   write(text) {
     this.output.write(text);
-  }
-}
-
-/** Best-effort: open a URL in the default browser. The URL is also printed, so failures are ignored. */
-function openBrowser(url) {
-  const [command, args] = process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
-      : ['xdg-open', [url]];
-  try {
-    const child = spawn(command, args, { stdio: 'ignore', detached: true });
-    child.on('error', () => {});
-    child.unref();
-  } catch {
-    // printed URL is the fallback
   }
 }

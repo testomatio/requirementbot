@@ -26,96 +26,64 @@ function terminal(lines, options = {}) {
   return { interaction, output: () => text };
 }
 
-const options = [{ id: 'browser', label: 'Browser login' }, { id: 'copy_code', label: 'Copy code login' }];
+const options = [{ id: 'anthropic', label: 'Anthropic' }, { id: 'openai', label: 'OpenAI' }];
 
 test('select accepts a number, an id, or Enter for the first option', async () => {
-  assert.equal(await terminal(['2']).interaction.prompt({ type: 'select', message: 'Method:', options }), 'copy_code');
-  assert.equal(await terminal(['browser']).interaction.prompt({ type: 'select', message: 'Method:', options }), 'browser');
-  assert.equal(await terminal(['']).interaction.prompt({ type: 'select', message: 'Method:', options }), 'browser');
-  await assert.rejects(terminal(['7']).interaction.prompt({ type: 'select', message: 'Method:', options }), /Invalid choice/);
+  assert.equal(await terminal(['2']).interaction.prompt({ type: 'select', message: 'Provider:', options }), 'openai');
+  assert.equal(await terminal(['anthropic']).interaction.prompt({ type: 'select', message: 'Provider:', options }), 'anthropic');
+  assert.equal(await terminal(['']).interaction.prompt({ type: 'select', message: 'Provider:', options }), 'anthropic');
+  await assert.rejects(terminal(['7']).interaction.prompt({ type: 'select', message: 'Provider:', options }), /Invalid choice/);
 });
 
-test('text, secret and manual-code prompts return the trimmed answer', async () => {
-  assert.equal(await terminal(['  code#state ']).interaction.prompt({ type: 'manual_code', message: 'Paste code:' }), 'code#state');
-  const t = terminal(['sk-test-123']);
-  assert.equal(await t.interaction.prompt({ type: 'secret', message: 'API key:' }), 'sk-test-123');
-  assert.equal(await terminal(['']).interaction.prompt({ type: 'manual_code', message: 'Paste code:' }), '');
-  await assert.rejects(terminal(['']).interaction.prompt({ type: 'text', message: 'Name:' }), /no value entered/);
+test('secret prompts return the trimmed answer and reject an empty one', async () => {
+  assert.equal(await terminal(['  sk-test-123 ']).interaction.prompt({ type: 'secret', message: 'API key:' }), 'sk-test-123');
+  await assert.rejects(terminal(['']).interaction.prompt({ type: 'secret', message: 'API key:' }), /no value entered/);
 });
 
-test('a URL placeholder is not printed, so nobody opens the bare callback address', async () => {
-  const t = terminal(['code']);
-  await t.interaction.prompt({ type: 'manual_code', message: 'Paste the redirect URL:', placeholder: 'http://127.0.0.1:1455/auth/callback' });
-  assert.doesNotMatch(t.output(), /127\.0\.0\.1:1455/);
-  const plain = terminal(['abc#def']);
-  await plain.interaction.prompt({ type: 'manual_code', message: 'Paste the code:', placeholder: 'code#state' });
-  assert.match(plain.output(), /code#state/);
-});
-
-test('a pending prompt rejects when its signal aborts (OAuth callback won the race)', async () => {
+test('a pending prompt rejects when its signal aborts', async () => {
   const controller = new AbortController();
-  const pending = terminal([]).interaction.prompt({ type: 'manual_code', message: 'Paste code:', signal: controller.signal });
+  const pending = terminal([]).interaction.prompt({ type: 'secret', message: 'API key:', signal: controller.signal });
   controller.abort();
   await assert.rejects(pending, /aborted/);
 });
 
-test('prompt and notify survive the object spread pi applies to the interaction', async () => {
+test('prompt survives the object spread pi applies to the interaction', async () => {
   const t = terminal(['2']);
   const copy = { ...t.interaction, signal: new AbortController().signal };
-  assert.equal(await copy.prompt({ type: 'select', message: 'Method:', options }), 'copy_code');
-  copy.notify({ type: 'auth_url', url: 'https://example.test/auth' });
-  assert.match(t.output(), /example\.test\/auth/);
+  assert.equal(await copy.prompt({ type: 'select', message: 'Provider:', options }), 'openai');
 });
 
-test('auth_url and device_code events print what the user needs', () => {
-  const t = terminal([]);
-  t.interaction.notify({ type: 'auth_url', url: 'https://claude.ai/oauth/authorize?x=1', instructions: 'Sign in:' });
-  t.interaction.notify({ type: 'device_code', userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device' });
-  assert.match(t.output(), /claude\.ai\/oauth\/authorize\?x=1/);
-  assert.match(t.output(), /ABCD-1234/);
-});
-
-test('subscription providers include Claude Pro/Max, listed before other OAuth providers', async () => {
+test('providers are the ones that accept an API key', async () => {
   const auth = await Auth.create();
-  const providers = auth.providers('oauth');
-  const anthropic = providers.find((p) => p.id === 'anthropic');
-  assert.deepEqual(anthropic, { id: 'anthropic', label: 'Anthropic (Claude Pro/Max)', subscription: true });
-  const firstPlain = providers.findIndex((p) => !p.subscription);
-  assert.ok(firstPlain === -1 || providers.slice(firstPlain).every((p) => !p.subscription));
-  assert.ok(auth.providers('api_key').some((p) => p.id === 'anthropic'));
+  const providers = auth.providers();
+  assert.ok(providers.some((p) => p.id === 'anthropic'));
+  assert.ok(!providers.some((p) => p.id === 'openai-codex'), 'subscription-only providers are not listed');
 });
 
-test('login asks for the provider when omitted and passes the flow to pi', async () => {
+test('login asks for the provider when omitted and stores an API key', async () => {
   const calls = [];
   const runtime = {
     getProviders: () => [
-      { id: 'anthropic', auth: { oauth: { name: 'Anthropic (Claude Pro/Max)', isSubscription: true } } },
-      { id: 'openrouter', auth: { oauth: { name: 'OpenRouter OAuth' } } },
+      { id: 'anthropic', auth: { apiKey: { name: 'Anthropic', login: true }, oauth: { name: 'Anthropic (Claude Pro/Max)' } } },
+      { id: 'openai-codex', auth: { oauth: { name: 'ChatGPT', isSubscription: true } } },
+      { id: 'openrouter', auth: { apiKey: { name: 'OpenRouter', login: true } } },
     ],
     login: async (...args) => { calls.push(args); },
   };
   const auth = new Auth(runtime);
-  const { interaction } = terminal(['1']);
-  const provider = await auth.login(undefined, 'oauth', interaction);
+  const provider = await auth.login(undefined, terminal(['1']).interaction);
   assert.equal(provider.id, 'anthropic');
   assert.equal(calls[0][0], 'anthropic');
-  assert.equal(calls[0][1], 'oauth');
-  await assert.rejects(auth.login('openai', 'oauth', interaction), /Choose one of: anthropic, openrouter/);
+  assert.equal(calls[0][1], 'api_key');
+  await assert.rejects(auth.login('openai-codex', terminal([]).interaction), /Choose one of: anthropic, openrouter/);
 });
 
-test('login gives pi a stable device id and the app name (needed by Sign in with ChatGPT)', async () => {
-  const calls = [];
+test('models signed in with OAuth are not available', async () => {
   const runtime = {
-    getProviders: () => [{ id: 'openai', auth: { oauth: { name: 'OpenAI (ChatGPT subscription)', isSubscription: true } } }],
-    login: async (...args) => { calls.push(args); },
+    getAvailable: async () => [{ provider: 'anthropic', id: 'a' }, { provider: 'github-copilot', id: 'b' }],
+    isUsingOAuth: (provider) => provider === 'github-copilot',
   };
-  await new Auth(runtime).login('chatgpt', 'oauth', terminal([]).interaction);
-  const [id, , , options] = calls[0];
-  assert.equal(id, 'openai');
-  assert.equal(options.agentName, 'requirementbot');
-  const deviceId = options.getDeviceId();
-  assert.match(deviceId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  assert.equal(Auth.deviceId(), deviceId, 'same id on the next login');
+  assert.deepEqual((await Auth.available(runtime)).map((m) => m.provider), ['anthropic']);
 });
 
 test('logout fails clearly when nothing is stored', async () => {
