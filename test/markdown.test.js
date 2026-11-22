@@ -89,6 +89,33 @@ test('markdown converts to Confluence storage and back', () => {
   assert.match(ConfluenceTransport.fromStorage('<h2>Behaviors</h2><ul><li>Customer can save up to 5 cards.</li></ul>'), /## Behaviors\n\n- Customer can save up to 5 cards\./);
 });
 
+test('Confluence tables come back as markdown tables', () => {
+  const markdown = '| Attempt | Status |\n| --- | --- |\n| failed, then passed | **passed** |\n| failed every time | failed |';
+  const roundTrip = ConfluenceTransport.fromStorage(ConfluenceTransport.toStorage(markdown, 'README.md', new Map()));
+  assert.equal(roundTrip, '| Attempt | Status |\n| --- | --- |\n| failed, then passed | **passed** |\n| failed every time | failed |');
+
+  // as the Confluence editor stores it: colgroup, header cells in tbody, paragraphs in cells
+  const confluence = '<p>Intro</p><table data-layout="default"><colgroup><col /><col /></colgroup><tbody>'
+    + '<tr><th><p><strong>Name</strong></p></th><th><p>Value</p></th></tr>'
+    + '<tr><td><p>a | b</p></td><td><p>line one</p><p>line two</p></td></tr>'
+    + '<tr><td><p>only one cell</p></td></tr>'
+    + '</tbody></table><p>Outro</p>';
+  assert.equal(
+    ConfluenceTransport.fromStorage(confluence),
+    'Intro\n\n| **Name** | Value |\n| --- | --- |\n| a \\| b | line one line two |\n| only one cell |  |\n\nOutro',
+  );
+});
+
+test('several Confluence tables on one page are converted separately', () => {
+  const html = '<h2>Limits</h2><table><tbody><tr><th><p>Jobs</p></th><th><p>Max</p></th></tr><tr><td><p>parallel</p></td><td><p>50</p></td></tr></tbody></table>'
+    + '<p>Between</p>'
+    + '<table><tbody><tr><th><p>Status</p></th></tr><tr><td><p>passed</p></td></tr><tr><td><p>failed</p></td></tr></tbody></table>';
+  assert.equal(
+    ConfluenceTransport.fromStorage(html),
+    '## Limits\n\n| Jobs | Max |\n| --- | --- |\n| parallel | 50 |\n\nBetween\n\n| Status |\n| --- |\n| passed |\n| failed |',
+  );
+});
+
 test('title is split from the body, front matter dropped', () => {
   assert.deepEqual(PageTree.splitTitle('---\nkey: 1\n---\n# Title\n\nBody'), { title: 'Title', body: 'Body' });
   assert.deepEqual(PageTree.splitTitle('Intro\n\n# Later'), { title: undefined, body: 'Intro\n\n# Later' });

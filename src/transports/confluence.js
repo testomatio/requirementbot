@@ -109,6 +109,30 @@ export class ConfluenceTransport extends Transport {
   static fromStorage(html) {
     const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
     turndown.addRule('confluenceLink', { filter: (node) => node.nodeName === 'AC:LINK', replacement: (content) => content });
+    turndown.addRule('table', { filter: 'table', replacement: (_, table) => ConfluenceTransport.tableToMarkdown(table, turndown) });
     return turndown.turndown(html || '').replace(/^(\s*)(-|\d+\.)\s{2,}/gm, '$1$2 ');
+  }
+
+  /**
+   * Turndown has no tables: write an HTML table as a markdown table. The first row is always
+   * the header, since a markdown table needs one; each cell is flattened to one line.
+   */
+  static tableToMarkdown(table, turndown) {
+    const rows = ConfluenceTransport.tableRows(table).map((tr) => [...tr.childNodes]
+      .filter((cell) => cell.nodeName === 'TH' || cell.nodeName === 'TD')
+      .map((cell) => turndown.turndown(cell).replace(/\s*\n+\s*/g, ' ').replace(/\|/g, '\\|').trim()));
+    if (!rows.length) return '';
+    const width = Math.max(...rows.map((row) => row.length));
+    const line = (cells) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
+    const [head, ...rest] = rows;
+    return `\n\n${[line(head), line(Array(width).fill('---')), ...rest.map(line)].join('\n')}\n\n`;
+  }
+
+  /** Rows of a table (inside thead/tbody/tfoot too), without rows of tables nested in its cells. */
+  static tableRows(node) {
+    return [...node.childNodes].flatMap((child) => {
+      if (child.nodeName === 'TR') return [child];
+      return ['THEAD', 'TBODY', 'TFOOT'].includes(child.nodeName) ? ConfluenceTransport.tableRows(child) : [];
+    });
   }
 }
