@@ -54,13 +54,21 @@ Agent options for every generating command:
 
 ## Model credentials
 
-requirementbot uses [pi](https://pi.dev)'s credentials. Either set a provider API key in the environment (see the top of this page), or sign in with pi itself, which also supports subscriptions (Claude Pro/Max, ChatGPT Plus/Pro, GitHub Copilot and others):
+An API key in the environment is enough (see the top of this page). To use a subscription instead, sign in once:
 
 ```bash
-npx @earendil-works/pi-coding-agent   # then type /login and pick a provider
+npx requirementbot login anthropic          # Claude Pro/Max
+npx requirementbot login codex              # ChatGPT Plus/Pro through the Codex sign-in
+npx requirementbot login github-copilot
+npx requirementbot login                    # pick from a list
+npx requirementbot login anthropic --api-key   # store an API key instead of using the environment
+npx requirementbot login --list             # providers and what is stored
+npx requirementbot logout anthropic
 ```
 
-pi stores the credential in `~/.pi/agent/auth.json` (`PI_CODING_AGENT_DIR` moves it), and requirementbot reads it from there. `requirementbot models` lists the models you have access to. Check your provider's terms before using a personal subscription in shared automation; in CI, prefer an API key.
+`login` runs [pi](https://pi.dev)'s own sign-in flows and stores the credential in pi's `~/.pi/agent/auth.json` (`PI_CODING_AGENT_DIR` moves it). The credential is shared both ways: a sign-in made with `/login` inside pi works in requirementbot too. `claude`, `codex`, `chatgpt`, `copilot` and `grok` are accepted as provider names. `--no-browser` only prints the sign-in URL. Keep `auth.json` private.
+
+In CI, where nobody can sign in, set the provider's API key. Check your provider's terms before using a personal subscription in shared automation.
 
 With no `-m`, requirementbot tries the preferred models in order, and when the account refuses one on the first request (a model the account cannot access, no credit left) it says so and moves to the next. A model given with `-m` is never swapped.
 
@@ -152,7 +160,7 @@ Large repositories are split by area, and each area goes to a child agent ([pi-s
 | `.requirementbot/config.json` | Output folder, model, connected sources, last destinations |
 | `.requirementbot/cache/` | Downloaded issues and pages (git-ignored) |
 | `~/.requirementbot/agent/` | Agent home: `models.json`, `mcp.json` (`REQUIREMENTBOT_HOME` moves it) |
-| `~/.pi/agent/auth.json` | Model credentials, written by pi's `/login` |
+| `~/.pi/agent/auth.json` | Model credentials, written by `requirementbot login` or pi's `/login` |
 
 ## Skills
 
@@ -168,7 +176,7 @@ Code layout:
 
 ```
 src/commands/      one class per CLI command (Command, AgentCommand base classes)
-src/agent/         Agent (pi session + run loop), Prompt (prompts/*.md loader), Auth (provider API keys)
+src/agent/         Agent (pi session + run loop), Prompt (prompts/*.md loader), Auth (pi login and credentials)
 src/sources/       Source base class: GitHubSource, JiraSource, ConfluenceSource, NotionSource
 src/transports/    Transport base class: GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport
 src/requirements.js  the output folder: mdq queries, structure checks, index
