@@ -39,16 +39,29 @@ export class PageTree {
 
   /** Write the tree as markdown: pages with children become folders with a README.md. */
   write(dir) {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'README.md'), this.markdown());
+    for (const [page, path] of this.outputPaths()) {
+      const file = join(dir, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, page.markdown());
+    }
+  }
+
+  /**
+   * The file `write` puts each page in, relative to the folder: files and folders are named after
+   * page titles, pages with children become folders with a README.md.
+   * @returns {Map<PageTree, string>}
+   */
+  outputPaths(base = '') {
+    const paths = new Map([[this, posix.join(base, 'README.md')]]);
     const used = new Set(['readme']);
     for (const child of this.children) {
       let name = slugify(child.title);
       while (used.has(name)) name = `${name}-1`;
       used.add(name);
-      if (child.children.length) child.write(join(dir, name));
-      else writeFileSync(join(dir, `${name}.md`), child.markdown());
+      if (child.children.length) child.outputPaths(posix.join(base, name)).forEach((path, page) => paths.set(page, path));
+      else paths.set(child, posix.join(base, `${name}.md`));
     }
+    return paths;
   }
 
   markdown() {

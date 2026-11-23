@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { marked } from 'marked';
 import TurndownService from 'turndown';
 import { log, muted } from '../branding.js';
@@ -13,6 +14,7 @@ import { Transport } from './transport.js';
 export class ConfluenceTransport extends Transport {
   static kind = 'confluence';
   static usage = 'confluence:<SPACE>[/<parentPageId>]';
+  static PAGE_LINK = 'confluence-page:';
 
   constructor(target) {
     super(target);
@@ -61,6 +63,7 @@ export class ConfluenceTransport extends Transport {
     const tree = await this.download(await this.rootPageId());
     const count = tree.pages().length;
     if (dryRun) return log(`Dry run: would write ${count} page(s) into ${dir}`);
+    this.resolvePageLinks(tree);
     tree.write(dir);
     log(`Pulled ${count} page(s) into ${dir}`);
   }
@@ -92,6 +95,25 @@ export class ConfluenceTransport extends Transport {
     return request(`${this.baseUrl}/rest/api${path}`, { ...options, headers: { Authorization: `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}` } });
   }
 
+  /**
+   * Turn `confluence-page:<title>` links into relative links to the files the pages are written to,
+   * so links between pushed requirement files come back as links. Pages outside the tree link to Confluence.
+   * @param {PageTree} tree
+   */
+  resolvePageLinks(tree) {
+    const paths = tree.outputPaths();
+    const byTitle = new Map([...paths].map(([page, path]) => [page.title, path]));
+    const pattern = new RegExp(`\\]\\(${ConfluenceTransport.PAGE_LINK}([^)\\s]*)\\)`, 'g');
+    for (const [page, path] of paths) {
+      page.body = page.body.replace(pattern, (_, encoded) => {
+        const title = decodeURIComponent(encoded);
+        const target = byTitle.get(title);
+        const url = target ? posix.relative(posix.dirname(path), target) : `${this.baseUrl}/display/${encodeURIComponent(this.space)}/${encodeURIComponent(title)}`;
+        return `](${url})`;
+      });
+    }
+  }
+
   /** Markdown to Confluence storage format; links to other pages in the tree become page links. */
   static toStorage(markdown, fromPath, titles) {
     const html = marked.parse(markdown, { async: false, gfm: true });
@@ -106,11 +128,31 @@ export class ConfluenceTransport extends Transport {
       });
   }
 
+  /** Confluence storage format to markdown; page links become `confluence-page:<title>` links, see `resolvePageLinks`. */
   static fromStorage(html) {
+    html = ConfluenceTransport.pageLinksToAnchors(html || '');
     const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
-    turndown.addRule('confluenceLink', { filter: (node) => node.nodeName === 'AC:LINK', replacement: (content) => content });
     turndown.addRule('table', { filter: 'table', replacement: (_, table) => ConfluenceTransport.tableToMarkdown(table, turndown) });
-    return turndown.turndown(html || '').replace(/^(\s*)(-|\d+\.)\s{2,}/gm, '$1$2 ');
+    return turndown.turndown(html).replace(/^(\s*)(-|\d+\.)\s{2,}/gm, '$1$2 ');
+  }
+
+  /**
+   * Replace `<ac:link>` page links with plain `<a href="confluence-page:<title>">` before turndown:
+   * its HTML parser turns the CDATA link text into a comment and does not close `<ri:page />`,
+   * so the whole link would be dropped. Links without a page (users, attachments) keep only their text.
+   */
+  static pageLinksToAnchors(html) {
+    const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const unescape = (text) => text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    return html.replace(/<ac:link\b[^>]*>([\s\S]*?)<\/ac:link>/g, (_, inner) => {
+      const title = inner.match(/<ri:page\b[^>]*\bri:content-title="([^"]*)"/)?.[1];
+      const plain = inner.match(/<ac:plain-text-link-body>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*<\/ac:plain-text-link-body>/)?.[1];
+      const rich = inner.match(/<ac:link-body>([\s\S]*?)<\/ac:link-body>/)?.[1];
+      const text = plain !== undefined ? escape(plain) : rich ?? (title ? escape(unescape(title)) : '');
+      if (!title) return text;
+      const href = ConfluenceTransport.PAGE_LINK + encodeURIComponent(unescape(title)).replace(/\(/g, '%28').replace(/\)/g, '%29');
+      return `<a href="${href}">${text}</a>`;
+    });
   }
 
   /**

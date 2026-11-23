@@ -116,6 +116,54 @@ test('several Confluence tables on one page are converted separately', () => {
   );
 });
 
+test('Confluence page links keep their text and point to the page', () => {
+  // as push writes it: link text in CDATA, a self-closing ri:page
+  const pushed = ConfluenceTransport.toStorage('See [save a card](checkout/save-card.md) now', 'features/README.md', new Map([['features/checkout/save-card.md', 'Save card']]));
+  assert.equal(ConfluenceTransport.fromStorage(pushed), 'See [save a card](confluence-page:Save%20card) now');
+
+  // as the Confluence editor may store it: rich link body, no body at all, a title with parentheses
+  assert.equal(
+    ConfluenceTransport.fromStorage('<p><ac:link><ri:page ri:content-title="Retry" /><ac:link-body><strong>retries</strong></ac:link-body></ac:link></p>'),
+    '[**retries**](confluence-page:Retry)',
+  );
+  assert.equal(ConfluenceTransport.fromStorage('<p><ac:link><ri:page ri:content-title="Q&amp;A (draft)" /></ac:link></p>'), '[Q&A (draft)](confluence-page:Q%26A%20%28draft%29)');
+  // a link to a user has no page: only its text is kept
+  assert.equal(ConfluenceTransport.fromStorage('<p>Owner: <ac:link><ri:user ri:account-id="1" /><ac:plain-text-link-body><![CDATA[Ann]]></ac:plain-text-link-body></ac:link></p>'), 'Owner: Ann');
+});
+
+test('Confluence page links become relative links to the pulled files', () => {
+  const page = (title, body, children = []) => new PageTree({ path: '', title, body, children });
+  const tree = page('Requirements', 'Start at [checkout](confluence-page:Checkout).', [
+    page('Features', 'See [mismatches](confluence-page:Mismatches) and [elsewhere](confluence-page:Other%20page).', [
+      page('Checkout', 'Back to [features](confluence-page:Features) and [root](confluence-page:Requirements).'),
+    ]),
+    page('Mismatches', ''),
+  ]);
+  const saved = process.env.CONFLUENCE_URL;
+  process.env.CONFLUENCE_URL = 'https://acme.atlassian.net';
+  try {
+    new ConfluenceTransport('DOCS').resolvePageLinks(tree);
+  } finally {
+    if (saved === undefined) delete process.env.CONFLUENCE_URL;
+    else process.env.CONFLUENCE_URL = saved;
+  }
+  const [features, mismatches] = tree.children;
+  assert.equal(tree.body, 'Start at [checkout](features/checkout.md).');
+  assert.equal(features.body, 'See [mismatches](../mismatches.md) and [elsewhere](https://acme.atlassian.net/wiki/display/DOCS/Other%20page).');
+  assert.equal(features.children[0].body, 'Back to [features](README.md) and [root](../README.md).');
+  assert.equal(mismatches.body, '');
+});
+
+test('page tree output paths follow titles and keep duplicate names apart', () => {
+  const page = (title, children = []) => new PageTree({ path: '', title, body: '', children });
+  const tree = page('Root', [page('Overview'), page('Overview'), page('Features', [page('Checkout')]), page('README')]);
+  assert.deepEqual([...tree.outputPaths().values()], ['README.md', 'overview.md', 'overview-1.md', 'features/README.md', 'features/checkout.md', 'readme-1.md']);
+  const out = mkdtempSync(join(tmpdir(), 'rb-'));
+  tree.write(out);
+  assert.equal(readFileSync(join(out, 'features/checkout.md'), 'utf8'), '# Checkout\n\n\n');
+  assert.equal(readFileSync(join(out, 'overview-1.md'), 'utf8'), '# Overview\n\n\n');
+});
+
 test('title is split from the body, front matter dropped', () => {
   assert.deepEqual(PageTree.splitTitle('---\nkey: 1\n---\n# Title\n\nBody'), { title: 'Title', body: 'Body' });
   assert.deepEqual(PageTree.splitTitle('Intro\n\n# Later'), { title: undefined, body: 'Intro\n\n# Later' });
