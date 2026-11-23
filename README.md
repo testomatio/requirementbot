@@ -54,16 +54,7 @@ Agent options for every generating command:
 
 ## Model API keys
 
-requirementbot uses provider API keys only. Set one in the environment (see the top of this page), or store it once:
-
-```bash
-npx requirementbot login anthropic    # asks for the key and stores it
-npx requirementbot login              # pick the provider from a list
-npx requirementbot login --list       # providers and what is stored
-npx requirementbot logout anthropic
-```
-
-Keys are stored in `~/.requirementbot/agent/auth.json`; keep that file private. A stored key wins over environment variables. In CI, set the key in the environment.
+requirementbot uses provider API keys only: set one in the environment (see the top of this page), e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`. `requirementbot models` lists the models your keys give access to.
 
 With no `-m`, requirementbot tries the preferred models in order, and when the account refuses one on the first request (a model the account cannot access, no credit left) it says so and moves to the next. A model given with `-m` is never swapped.
 
@@ -154,7 +145,7 @@ Large repositories are split by area, and each area goes to a child agent ([pi-s
 | --- | --- |
 | `.requirementbot/config.json` | Output folder, model, connected sources, last destinations |
 | `.requirementbot/cache/` | Downloaded issues and pages (git-ignored) |
-| `~/.requirementbot/agent/` | Agent home: `auth.json` (written by `login`), `models.json`, `mcp.json` (`REQUIREMENTBOT_HOME` moves it) |
+| `~/.requirementbot/agent/` | Agent home: `models.json`, `mcp.json` (`REQUIREMENTBOT_HOME` moves it) |
 
 ## Skills
 
