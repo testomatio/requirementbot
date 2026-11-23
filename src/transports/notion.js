@@ -44,7 +44,7 @@ export class NotionTransport extends Transport {
   }
 
   async upsert(node, parentId, ids) {
-    const blocks = markdownToBlocks(node.body);
+    const blocks = NotionTransport.dropRelativeLinks(markdownToBlocks(node.body));
     let id = ids.get(node.path);
     const existing = id ? await this.client.pages.retrieve({ page_id: id }).catch(() => undefined) : undefined;
     if (existing && !existing.archived && !existing.in_trash) {
@@ -69,16 +69,20 @@ export class NotionTransport extends Transport {
     converter.setCustomTransformer('child_database', () => '');
     const page = await this.client.pages.retrieve({ page_id: this.pageId });
     const title = Object.values(page.properties || {}).find((p) => p.type === 'title')?.title?.map((t) => t.plain_text).join('');
-    const tree = await this.download(converter, this.pageId, title || 'Requirements');
+    const tree = await this.download(converter, page.id, title || 'Requirements');
     const count = tree.pages().length;
     if (dryRun) return log(`Dry run: would write ${count} page(s) into ${dir}`);
+    // ids are kept under the parent of the pulled page: a push to that parent updates the same pages
+    const ids = page.parent?.type === 'page_id' ? new PageIds('notion', page.parent.page_id.replace(/-/g, '')) : undefined;
+    ids?.restorePaths(tree);
     tree.write(dir);
+    ids?.remember(tree);
     log(`Pulled ${count} page(s) into ${dir}`);
   }
 
   async download(converter, id, title) {
     const body = converter.toMarkdownString(await converter.pageToMarkdown(id)).parent || '';
-    const node = new PageTree({ path: '', title, body });
+    const node = new PageTree({ path: '', id, title, body });
     for (const block of await this.children(id)) {
       if (block.type === 'child_page') node.children.push(await this.download(converter, block.id, block.child_page.title));
     }
@@ -104,5 +108,20 @@ export class NotionTransport extends Transport {
 
   titleProperty(title) {
     return { title: { title: [{ type: 'text', text: { content: title.slice(0, 2000) } }] } };
+  }
+
+  /**
+   * Notion rejects the whole request on a link that is not an absolute URL (`Invalid URL for link`):
+   * relative links (`checkout.md`, `mismatches/`, `#section`) keep only their text.
+   */
+  static dropRelativeLinks(blocks) {
+    const walk = (value) => {
+      if (Array.isArray(value)) return value.forEach(walk);
+      if (!value || typeof value !== 'object') return;
+      if (value.text?.link && !/^(https?|mailto):/i.test(value.text.link.url)) delete value.text.link;
+      Object.values(value).forEach(walk);
+    };
+    walk(blocks);
+    return blocks;
   }
 }

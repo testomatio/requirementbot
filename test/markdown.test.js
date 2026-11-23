@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { Requirements } from '../src/requirements.js';
 import { Adf } from '../src/sources/adf.js';
 import { ConfluenceTransport } from '../src/transports/confluence.js';
-import { PageTree } from '../src/transports/page-tree.js';
+import { PageIds, PageTree } from '../src/transports/page-tree.js';
 
 const fixtures = new URL('./fixtures/requirements/', import.meta.url).pathname;
 const requirements = new Requirements(fixtures, fixtures);
@@ -162,6 +162,40 @@ test('page tree output paths follow titles and keep duplicate names apart', () =
   tree.write(out);
   assert.equal(readFileSync(join(out, 'features/checkout.md'), 'utf8'), '# Checkout\n\n\n');
   assert.equal(readFileSync(join(out, 'overview-1.md'), 'utf8'), '# Overview\n\n\n');
+});
+
+test('pulled page ids are saved under the files they were written to', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rb-'));
+  mkdirSync(join(cwd, '.requirementbot'));
+  const file = join(cwd, '.requirementbot', 'notion-pages.json');
+  writeFileSync(file, JSON.stringify({ parent: { 'README.md': 'r', 'checkout.md': 'c', 'gone.md': 'g' }, other: { 'README.md': 'x' } }));
+  const page = (id, title, children = []) => new PageTree({ path: '', id, title, body: '', children });
+  new PageIds('notion', 'parent', cwd).remember(page('r', 'Requirements', [page('c', 'Checkout flow'), page('n', 'New page')]));
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+    parent: { 'README.md': 'r', 'gone.md': 'g', 'checkout-flow.md': 'c', 'new-page.md': 'n' },
+    other: { 'README.md': 'x' },
+  });
+});
+
+test('pulled pages keep the file names saved for their ids, new pages are named after titles', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rb-'));
+  mkdirSync(join(cwd, '.requirementbot'));
+  writeFileSync(join(cwd, '.requirementbot', 'notion-pages.json'), JSON.stringify({ parent: { 'README.md': 'r', 'checkout.md': 'c', 'mismatches/README.md': 'm' } }));
+  const page = (id, title, children = []) => new PageTree({ path: '', id, title, body: '', children });
+  const tree = page('r', 'Requirements', [page('n', 'Checkout'), page('c', 'Checkout flow'), page('m', 'Mismatches'), page('x', 'Новая')]);
+  new PageIds('notion', 'parent', cwd).restorePaths(tree);
+  // a saved name wins over a new page with the same slug; a saved folder stays a folder without children
+  assert.deepEqual([...tree.outputPaths().values()], ['README.md', 'checkout-1.md', 'checkout.md', 'mismatches/README.md', 'untitled.md']);
+});
+
+test('Notion blocks keep absolute links, relative links become text', async () => {
+  const { markdownToBlocks } = await import('@tryfabric/martian');
+  const { NotionTransport } = await import('../src/transports/notion.js');
+  const markdown = 'See [checkout](checkout.md) and [site](https://testomat.io).\n\n'
+    + '- [back](../README.md)\n  - [mismatches](mismatches/) [section](#behaviors) [mail](mailto:qa@acme.test)';
+  const json = JSON.stringify(NotionTransport.dropRelativeLinks(markdownToBlocks(markdown)));
+  assert.deepEqual(json.match(/"url":"[^"]*"/g), ['"url":"https://testomat.io"', '"url":"mailto:qa@acme.test"']);
+  for (const text of ['checkout', 'back', 'mismatches', 'section']) assert.ok(json.includes(`"content":"${text}"`), text);
 });
 
 test('title is split from the body, front matter dropped', () => {

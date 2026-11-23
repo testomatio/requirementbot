@@ -10,11 +10,12 @@ import { slugify } from '../files.js';
  * `path` is relative to the root folder with `/`, e.g. `features/checkout/README.md`.
  */
 export class PageTree {
-  /** @param {{ path: string, title: string, body: string, children?: PageTree[] }} page */
-  constructor({ path, title, body, children = [] }) {
+  /** @param {{ path: string, title: string, body: string, id?: string, children?: PageTree[] }} page `id` is the remote page id of a pulled page */
+  constructor({ path, title, body, id, children = [] }) {
     this.path = path;
     this.title = title;
     this.body = body;
+    this.id = id;
     this.children = children;
   }
 
@@ -47,18 +48,30 @@ export class PageTree {
   }
 
   /**
-   * The file `write` puts each page in, relative to the folder: files and folders are named after
-   * page titles, pages with children become folders with a README.md.
+   * The file `write` puts each page in, relative to the folder. A page keeps the name of its `path`
+   * (see `PageIds.restorePaths`), other pages are named after their titles. Pages with children,
+   * and pages that were a folder before, become folders with a README.md.
    * @returns {Map<PageTree, string>}
    */
   outputPaths(base = '') {
     const paths = new Map([[this, posix.join(base, 'README.md')]]);
+    const saved = (page) => page.path?.replace(/\/README\.md$/, '/');
     const used = new Set(['readme']);
+    const names = new Map();
     for (const child of this.children) {
-      let name = slugify(child.title);
-      while (used.has(name)) name = `${name}-1`;
+      const name = saved(child) && posix.basename(saved(child), '.md');
+      if (!name || used.has(name)) continue;
+      names.set(child, name);
       used.add(name);
-      if (child.children.length) child.outputPaths(posix.join(base, name)).forEach((path, page) => paths.set(page, path));
+    }
+    for (const child of this.children) {
+      let name = names.get(child);
+      if (!name) {
+        name = slugify(child.title);
+        while (used.has(name)) name = `${name}-1`;
+        used.add(name);
+      }
+      if (child.children.length || saved(child)?.endsWith('/')) child.outputPaths(posix.join(base, name)).forEach((path, page) => paths.set(page, path));
       else paths.set(child, posix.join(base, `${name}.md`));
     }
     return paths;
@@ -123,6 +136,25 @@ export class PageIds {
 
   set(path, id) {
     this.ids[path] = id;
+  }
+
+  /** Give pulled pages the paths they were pushed or pulled from, so their files keep their names. */
+  restorePaths(tree) {
+    const paths = new Map(Object.entries(this.ids).map(([path, id]) => [id, path]));
+    for (const page of tree.pages()) page.path = paths.get(page.id) || '';
+  }
+
+  /**
+   * Record the pages pull wrote: each page id under the file it was written to, so the next push
+   * updates the same pages. Older paths of the same pages are dropped.
+   * @param {PageTree} tree pulled pages with their `id`
+   */
+  remember(tree) {
+    const pulled = [...tree.outputPaths()].map(([page, path]) => [path, page.id]);
+    const ids = new Set(pulled.map(([, id]) => id));
+    for (const [path, id] of Object.entries(this.ids)) if (ids.has(id)) delete this.ids[path];
+    pulled.forEach(([path, id]) => this.set(path, id));
+    this.save();
   }
 
   save() {

@@ -60,17 +60,23 @@ export class ConfluenceTransport extends Transport {
   }
 
   async pull(dir, { dryRun }) {
-    const tree = await this.download(await this.rootPageId());
+    const rootId = await this.rootPageId();
+    const tree = await this.download(rootId);
     const count = tree.pages().length;
     if (dryRun) return log(`Dry run: would write ${count} page(s) into ${dir}`);
+    // ids are kept under the parent of the pulled page: a push to that parent updates the same pages
+    const parentId = (await this.api(`/content/${rootId}?expand=ancestors`)).ancestors?.at(-1)?.id;
+    const ids = parentId ? new PageIds('confluence', `${this.space}/${parentId}`) : undefined;
+    ids?.restorePaths(tree);
     this.resolvePageLinks(tree);
     tree.write(dir);
+    ids?.remember(tree);
     log(`Pulled ${count} page(s) into ${dir}`);
   }
 
   async download(id) {
     const page = await this.api(`/content/${id}?expand=body.storage`);
-    const node = new PageTree({ path: '', title: page.title, body: ConfluenceTransport.fromStorage(page.body?.storage?.value) });
+    const node = new PageTree({ path: '', id: page.id, title: page.title, body: ConfluenceTransport.fromStorage(page.body?.storage?.value) });
     for (let start = 0; ; start += 100) {
       const kids = await this.api(`/content/${id}/child/page?limit=100&start=${start}`);
       for (const kid of kids.results) node.children.push(await this.download(kid.id));
