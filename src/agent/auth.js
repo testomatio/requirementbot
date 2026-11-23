@@ -1,15 +1,15 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { ModelRuntime } from '@earendil-works/pi-coding-agent';
+import { getAgentDir, ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { brand, log, muted } from '../branding.js';
 import { Config } from '../config.js';
 
 /**
- * Credentials for model providers, stored in the agent home (`~/.requirementbot/agent/auth.json`).
- * Login flows (Claude Pro/Max, ChatGPT, GitHub Copilot, API keys) come from pi.
+ * Credentials for model providers, shared with pi: they live in pi's `~/.pi/agent/auth.json`, so a
+ * sign-in made here works in pi and the other way round. Login flows (Claude Pro/Max, ChatGPT,
+ * GitHub Copilot, API keys) are pi's own.
  */
 export class Auth {
   /** Names people use for a subscription, mapped to pi provider ids. */
@@ -20,11 +20,21 @@ export class Auth {
     this.runtime = runtime;
   }
 
-  /** The pi model runtime backed by the agent home. */
+  /** pi's credential file, `~/.pi/agent/auth.json` (`PI_CODING_AGENT_DIR` moves it). */
+  static path() {
+    return join(getAgentDir(), 'auth.json');
+  }
+
+  /** The pi model runtime: pi's credentials, requirementbot's `models.json`. */
   static runtime() {
     const dir = Config.agentDir();
     mkdirSync(dir, { recursive: true });
-    return ModelRuntime.create({ authPath: join(dir, 'auth.json'), modelsPath: join(dir, 'models.json') });
+    return ModelRuntime.create({ authPath: Auth.path(), modelsPath: join(dir, 'models.json') });
+  }
+
+  /** @param {ModelRuntime} runtime */
+  static async available(runtime) {
+    return runtime.getAvailable();
   }
 
   static async create() {
@@ -62,23 +72,16 @@ export class Auth {
       const kind = type === 'oauth' ? 'OAuth or subscription' : 'API key';
       throw new Error(`"${id}" does not support ${kind} login. Choose one of: ${providers.map((p) => p.id).join(', ')}`);
     }
-    await this.runtime.login(provider.id, type, interaction, { agentName: 'requirementbot', getDeviceId: () => Auth.deviceId() });
+    const deviceId = await Auth.deviceId();
+    await this.runtime.login(provider.id, type, interaction, { agentName: 'requirementbot', getDeviceId: () => deviceId });
     return provider;
   }
 
-  /**
-   * A stable UUID for this installation, created on first use. Sign in with ChatGPT registers the
-   * app with OpenAI under it, so it must not change between logins.
-   */
-  static deviceId() {
-    const path = join(Config.agentDir(), 'device-id');
-    if (existsSync(path)) {
-      const id = readFileSync(path, 'utf8').trim();
-      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
-    }
-    const id = randomUUID();
-    mkdirSync(Config.agentDir(), { recursive: true });
-    writeFileSync(path, `${id}\n`);
+  /** pi's installation id. Sign in with ChatGPT registers the app under it, so pi and requirementbot share it. */
+  static async deviceId() {
+    const settings = SettingsManager.create(process.cwd(), getAgentDir());
+    const id = settings.getOrCreateDeviceId();
+    await settings.flush();
     return id;
   }
 

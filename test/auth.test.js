@@ -8,6 +8,7 @@ import { Auth, TerminalInteraction } from '../src/agent/auth.js';
 
 const home = mkdtempSync(join(tmpdir(), 'requirementbot-auth-'));
 process.env.REQUIREMENTBOT_HOME = home;
+process.env.PI_CODING_AGENT_DIR = join(home, 'pi');
 after(() => rmSync(home, { recursive: true, force: true }));
 
 /** A terminal that answers prompts with `lines`, one per question. */
@@ -103,7 +104,7 @@ test('login asks for the provider when omitted and passes the flow to pi', async
   await assert.rejects(auth.login('openai', 'oauth', interaction), /Choose one of: anthropic, openrouter/);
 });
 
-test('login gives pi a stable device id and the app name (needed by Sign in with ChatGPT)', async () => {
+test('login gives pi its own device id and the app name (needed by Sign in with ChatGPT)', async () => {
   const calls = [];
   const runtime = {
     getProviders: () => [{ id: 'openai', auth: { oauth: { name: 'OpenAI (ChatGPT subscription)', isSubscription: true } } }],
@@ -115,11 +116,15 @@ test('login gives pi a stable device id and the app name (needed by Sign in with
   assert.equal(options.agentName, 'requirementbot');
   const deviceId = options.getDeviceId();
   assert.match(deviceId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  assert.equal(Auth.deviceId(), deviceId, 'same id on the next login');
+  assert.equal(await Auth.deviceId(), deviceId, 'same id on the next login');
 });
 
 test('logout fails clearly when nothing is stored', async () => {
   const auth = await Auth.create();
   assert.deepEqual(await auth.credentials(), []);
   await assert.rejects(auth.logout('anthropic'), /No stored credential for "anthropic"/);
+});
+
+test('credentials are pi\'s auth.json', () => {
+  assert.equal(Auth.path(), join(home, 'pi', 'auth.json'));
 });
