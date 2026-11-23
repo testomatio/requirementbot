@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Config } from '../src/config.js';
 import { GitHub } from '../src/github.js';
@@ -44,6 +47,42 @@ function stubNotion(page) {
     },
   };
   return source;
+}
+
+const testomatioEnv = { TESTOMATIO_URL: 'https://app.testomat.io', TESTOMATIO_API_TOKEN: 'token' };
+const checkoutBody = 'Users can pay by card. '.repeat(30).trim();
+
+/** A Testomat.io transport whose API records `<METHOD> <path>` with the body and gives created requirements the id `a1b2c3d4`. */
+function stubTestomatio() {
+  const transport = Transports.create('testomatio:shop');
+  transport.calls = [];
+  transport.api = async (path, { method, json }) => {
+    transport.calls.push([`${method} ${path}`, json]);
+    return method === 'POST' ? { data: { id: 'a1b2c3d4' } } : {};
+  };
+  return transport;
+}
+
+/**
+ * Change into a temp project with a short requirements/README.md, requirements/checkout.md and the given
+ * remembered requirement ids; it is removed and the cwd restored after test `t`.
+ */
+function testomatioProject(t, ids) {
+  const cwd = mkdtempSync(join(tmpdir(), 'testomatio-'));
+  const saved = process.cwd();
+  t.after(() => {
+    process.chdir(saved);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+  mkdirSync(join(cwd, 'requirements'));
+  writeFileSync(join(cwd, 'requirements', 'README.md'), '# Requirements\n\nIndex.\n');
+  writeFileSync(join(cwd, 'requirements', 'checkout.md'), `# Checkout\n\n${checkoutBody}\n`);
+  if (ids) {
+    mkdirSync(join(cwd, '.requirementbot'));
+    writeFileSync(join(cwd, '.requirementbot', 'testomatio-pages.json'), JSON.stringify({ shop: ids }));
+  }
+  process.chdir(cwd);
+  return cwd;
 }
 
 test('git destination keeps the ssh url and splits the branch', () => {
@@ -208,5 +247,35 @@ test('notion connect fails on a page that is not shared, archived or behind a ba
 test('notion connect reports a missing token', async () => {
   await withEnv({ NOTION_TOKEN: undefined }, async () => {
     await assert.rejects(Sources.parse('notion:1f2e3d4c5b6a79881726354453627180').validate(), /Missing environment variable\(s\): NOTION_TOKEN/);
+  });
+});
+
+test('testomatio destination takes a project slug', () => {
+  assert.equal(Transports.create('testomatio:shop').project, 'shop');
+  assert.throws(() => Transports.create('testomatio:shop/x'), /Use testomatio:<project_slug>/);
+});
+
+test('testomatio push creates a global text requirement per page and remembers its id', async (t) => {
+  const cwd = testomatioProject(t);
+  const testomatio = stubTestomatio();
+  await withEnv(testomatioEnv, () => testomatio.push(join(cwd, 'requirements'), {}));
+  assert.deepEqual(testomatio.calls, [['POST /requirements', { title: 'Checkout', source_type: 'text', global: true, description: checkoutBody }]]);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, '.requirementbot', 'testomatio-pages.json'), 'utf8')), { shop: { 'checkout.md': 'a1b2c3d4' } });
+});
+
+test('testomatio push updates the requirement by its remembered id', async (t) => {
+  const cwd = testomatioProject(t, { 'checkout.md': 'a1b2c3d4' });
+  const testomatio = stubTestomatio();
+  await withEnv(testomatioEnv, () => testomatio.push(join(cwd, 'requirements'), {}));
+  assert.deepEqual(testomatio.calls, [['PATCH /requirements/a1b2c3d4', { title: 'Checkout', global: true, description: checkoutBody }]]);
+});
+
+test('testomatio does not support pull', async () => {
+  await assert.rejects(Transports.create('testomatio:shop').pull('requirements', {}), /Pull from testomatio is not supported/);
+});
+
+test('testomatio reports all missing env vars at once', async () => {
+  await withEnv({ TESTOMATIO_URL: undefined, TESTOMATIO_API_TOKEN: undefined }, async () => {
+    assert.throws(() => Transports.create('testomatio:shop').api('/requirements'), /TESTOMATIO_URL, TESTOMATIO_API_TOKEN/);
   });
 });

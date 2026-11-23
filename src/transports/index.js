@@ -2,10 +2,11 @@ import { ConfluenceTransport } from './confluence.js';
 import { GitTransport } from './git.js';
 import { GitHubTransport } from './github.js';
 import { NotionTransport } from './notion.js';
+import { TestomatioTransport } from './testomatio.js';
 
 /** All destinations by kind; `Transports.create('notion:<id>')` returns a ready transport. */
 export class Transports {
-  static all = [GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport];
+  static all = [GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport, TestomatioTransport];
 
   static get usage() {
     return Transports.all.map((t) => t.usage).join(' · ');

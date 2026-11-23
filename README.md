@@ -99,6 +99,7 @@ npx requirementbot push git:git@github.com:testomatio/doc-map.git#main
 npx requirementbot push github:git@github.com:testomatio/doc-map.git
 npx requirementbot push confluence:DOCS/123456
 npx requirementbot push notion:1f2e3d4c5b6a79881726354453627180
+npx requirementbot push testomatio:my-project
 
 npx requirementbot pull notion:      # reuses the last notion destination
 npx requirementbot push --dry-run    # reuses the last destination, shows changes only
@@ -110,11 +111,12 @@ npx requirementbot push --dry-run    # reuses the last destination, shows change
 | `github:<url or owner/repo>[#base]` | Same as git, but pushes a new `requirementbot/<time>` branch and opens a pull request into `base`, with `gh` or `GITHUB_TOKEN`. | Same as git. |
 | `confluence:<SPACE>[/<parentPageId>]` | Mirrors folders as a page tree under the parent page (default: the space home page). Links between pages become Confluence page links. | Downloads the given page and the pages under it as markdown. |
 | `notion:<page id or URL>` | Mirrors folders as nested pages under the parent page. | Downloads the given page and its nested pages as markdown. |
+| `testomatio:<project_slug>` | Creates a global text requirement per page with `TESTOMATIO_URL` + `TESTOMATIO_API_TOKEN`. Requirements are flat: folders are flattened and duplicate titles get the parent title appended. Pages shorter than 500 characters are skipped. | Not supported. |
 
 For Confluence and Notion, pull treats the target page as the root of the requirements folder.
 Push prints the id of the requirements page it creates: `Requirements page id: <id>`.
 
-Confluence and Notion page ids are remembered in `.requirementbot/<kind>-pages.json`, so a second push updates the same pages. Commit that file if your team pushes from several machines.
+Confluence and Notion page ids and Testomat.io requirement ids are remembered in `.requirementbot/<kind>-pages.json`, so a second push updates the same pages. Commit that file if your team pushes from several machines.
 
 ## Query and report
 
@@ -178,7 +180,7 @@ Code layout:
 src/commands/      one class per CLI command (Command, AgentCommand base classes)
 src/agent/         Agent (pi session + run loop), Prompt (prompts/*.md loader), Auth (pi login and credentials)
 src/sources/       Source base class: GitHubSource, JiraSource, ConfluenceSource, NotionSource
-src/transports/    Transport base class: GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport
+src/transports/    Transport base class: GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport, TestomatioTransport
 src/requirements.js  the output folder: mdq queries, structure checks, index
 ```
 
