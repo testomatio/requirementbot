@@ -10,6 +10,8 @@ export class Pull extends Push {
     return cmd
       .argument('[destination]', `${Transports.usage}; the last one when omitted`)
       .option('-p, --path <dir>', 'git/github: folder inside the repository', 'requirements')
+      .option('--expected', 'testomatio: pull expected requirements (default)')
+      .option('--actual', 'testomatio: pull actual requirements')
       .option('--dry-run', 'show what would change without writing');
   }
 }

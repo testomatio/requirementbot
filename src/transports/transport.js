@@ -8,6 +8,11 @@ export class Transport {
   /** Target syntax shown in help and errors. */
   static usage = '';
 
+  /** Target used when none is given or remembered, e.g. from an environment variable. */
+  static defaultTarget() {
+    return undefined;
+  }
+
   /** @param {string} target everything after `<kind>:` */
   constructor(target) {
     this.target = target;

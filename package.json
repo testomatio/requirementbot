@@ -1,7 +1,7 @@
 {
   "name": "requirementbot",
   "version": "0.1.0",
-  "description": "AI requirements generator by Testomat.io: build markdown requirements from code, issues and docs, and sync them to Git, GitHub, Confluence and Notion",
+  "description": "AI requirements generator by Testomat.io: build markdown requirements from code, issues and docs, and sync them to Git, GitHub, Confluence, Notion and Testomat.io",
   "type": "module",
   "bin": {
     "requirementbot": "bin/requirementbot.js"

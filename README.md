@@ -91,6 +91,7 @@ Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done 
 | Jira Server / Data Center | `JIRA_TOKEN` (personal access token) |
 | Confluence | `CONFLUENCE_URL` + `CONFLUENCE_EMAIL` + `CONFLUENCE_TOKEN` |
 | Notion | `NOTION_TOKEN` (share the parent page with the integration) |
+| Testomat.io | `TESTOMATIO_PROJECT_TOKEN` (or `TESTOMATIO_API_TOKEN`), optional `TESTOMATIO_PROJECT_ID`, `TESTOMATIO_BASE_URL` |
 
 ## Push and pull
 
@@ -99,6 +100,8 @@ npx requirementbot push git:git@github.com:testomatio/doc-map.git#main
 npx requirementbot push github:git@github.com:testomatio/doc-map.git
 npx requirementbot push confluence:DOCS/123456
 npx requirementbot push notion:1f2e3d4c5b6a79881726354453627180
+npx requirementbot push testomatio:my-project            # expected requirements
+npx requirementbot push testomatio:my-project --actual   # actual instead (pass both flags for both)
 
 npx requirementbot pull notion:      # reuses the last notion destination
 npx requirementbot push --dry-run    # reuses the last destination, shows changes only
@@ -110,9 +113,32 @@ npx requirementbot push --dry-run    # reuses the last destination, shows change
 | `github:<url or owner/repo>[#base]` | Same as git, but pushes a new `requirementbot/<time>` branch and opens a pull request into `base`, with `gh` or `GITHUB_TOKEN`. | Same as git. |
 | `confluence:<SPACE>[/<parentPageId>]` | Mirrors folders as a page tree under the parent page (default: the space home page). Links between pages become Confluence page links. | Downloads the given page and the pages under it as markdown. |
 | `notion:<page id or URL>` | Mirrors folders as nested pages under the parent page. | Downloads the given page and its nested pages as markdown. |
+| `testomatio:<project-id>` | Turns each folder of `expected/` (`--expected`, default) or `actual/` (`--actual`) into one text requirement of the project. | Writes the pages of the chosen side back into their folders. |
 
 For Confluence and Notion, pull treats the target page as the root of the requirements folder.
 Push prints the id of the requirements page it creates: `Requirements page id: <id>`.
+
+### Testomat.io
+
+A Testomat.io requirement is one document, so push flattens the folder tree: every folder that has pages besides `README.md` becomes one requirement, named by its path inside `expected/` or `actual/`:
+
+```
+expected/
+  users/
+    user-account.md          →  requirement "users"
+    user-registration.md
+  workspace/
+    users/
+      invite.md              →  requirement "workspace-users"
+```
+
+The folder's `README.md` comes first, then its other pages, each preceded by a `<!-- requirementbot: <path> -->` comment. Pull uses these comments to write the pages back where they were; it never deletes local files, so `.source/` and `.catalog/` stay. Requirements written in Testomat.io without these comments are pulled into `expected/testomatio/`.
+
+- Hidden folders (`.source`, `.catalog`) and folders with only a `README.md` are skipped. `mismatches/` folders are pushed like any other.
+- Testomat.io needs at least 500 characters per text requirement; shorter folders are skipped with a warning.
+- A requirement keeps the title it was created with. Push finds it again by the id remembered in `.requirementbot/testomatio-pages.json`, or by title. Unchanged folders are not sent again. Push never deletes requirements.
+
+Set `TESTOMATIO_PROJECT_TOKEN` (or `TESTOMATIO_API_TOKEN`). `TESTOMATIO_PROJECT_ID` is used when no project is given, and `TESTOMATIO_BASE_URL` defaults to `https://app.testomat.io`.
 
 Confluence and Notion page ids are remembered in `.requirementbot/<kind>-pages.json`, so a second push updates the same pages. Commit that file if your team pushes from several machines.
 

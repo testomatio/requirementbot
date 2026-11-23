@@ -2,10 +2,11 @@ import { ConfluenceTransport } from './confluence.js';
 import { GitTransport } from './git.js';
 import { GitHubTransport } from './github.js';
 import { NotionTransport } from './notion.js';
+import { TestomatioTransport } from './testomatio.js';
 
 /** All destinations by kind; `Transports.create('notion:<id>')` returns a ready transport. */
 export class Transports {
-  static all = [GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport];
+  static all = [GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport, TestomatioTransport];
 
   static get usage() {
     return Transports.all.map((t) => t.usage).join(' · ');
@@ -29,7 +30,7 @@ export class Transports {
     const colon = text.indexOf(':');
     const kind = colon < 0 ? text : text.slice(0, colon);
     const Type = Transports.find(kind);
-    const target = (colon < 0 ? '' : text.slice(colon + 1).trim()) || config?.destinationFor(Type.kind);
+    const target = (colon < 0 ? '' : text.slice(colon + 1).trim()) || config?.destinationFor(Type.kind) || Type.defaultTarget();
     if (!target) throw new Error(`No ${Type.kind} destination yet: pass ${Type.usage} once and it will be remembered`);
     return new Type(target);
   }

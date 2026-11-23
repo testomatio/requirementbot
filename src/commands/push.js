@@ -13,6 +13,8 @@ export class Push extends Command {
       .option('-p, --path <dir>', 'git/github: folder inside the repository', 'requirements')
       .option('--message <text>', 'git/github: commit message and PR title', 'Update requirements')
       .option('--title-prefix <text>', 'confluence: prefix for page titles (titles are unique per space)', '')
+      .option('--expected', 'testomatio: push expected requirements (default)')
+      .option('--actual', 'testomatio: push actual requirements')
       .option('--dry-run', 'show what would change without writing');
   }
 
