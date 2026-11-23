@@ -1,25 +1,27 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ModelRuntime } from '@earendil-works/pi-coding-agent';
+import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { Config } from '../config.js';
 
 /**
- * Model credentials. requirementbot uses provider API keys from the environment; pi also reads
- * `~/.requirementbot/agent/auth.json`. Subscription (OAuth) credentials found there are ignored.
+ * Model credentials are pi's own: provider API keys from the environment, and whatever was stored
+ * with pi's `/login` (API keys or subscriptions) in pi's `auth.json`.
  */
 export class Auth {
-  /** The pi model runtime backed by the agent home. */
+  /** pi's credential file, `~/.pi/agent/auth.json` (`PI_CODING_AGENT_DIR` moves it). */
+  static path() {
+    return join(getAgentDir(), 'auth.json');
+  }
+
+  /** The pi model runtime: pi's credentials, requirementbot's `models.json`. */
   static runtime() {
     const dir = Config.agentDir();
     mkdirSync(dir, { recursive: true });
-    return ModelRuntime.create({ authPath: join(dir, 'auth.json'), modelsPath: join(dir, 'models.json') });
+    return ModelRuntime.create({ authPath: Auth.path(), modelsPath: join(dir, 'models.json') });
   }
 
-  /**
-   * Models backed by an API key. Providers signed in with OAuth (a subscription) are left out.
-   * @param {ModelRuntime} runtime
-   */
+  /** @param {ModelRuntime} runtime */
   static async available(runtime) {
-    return (await runtime.getAvailable()).filter((m) => !runtime.isUsingOAuth(m.provider));
+    return runtime.getAvailable();
   }
 }

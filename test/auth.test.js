@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import { Auth } from '../src/agent/auth.js';
 
-test('models signed in with OAuth are not available', async () => {
-  const runtime = {
-    getAvailable: async () => [{ provider: 'anthropic', id: 'a' }, { provider: 'github-copilot', id: 'b' }],
-    isUsingOAuth: (provider) => provider === 'github-copilot',
-  };
-  assert.deepEqual((await Auth.available(runtime)).map((m) => m.provider), ['anthropic']);
+test('credentials are read from pi\'s auth.json', () => {
+  assert.equal(Auth.path(), join(getAgentDir(), 'auth.json'));
 });

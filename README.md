@@ -52,9 +52,15 @@ Agent options for every generating command:
 | `--session` | Keep the agent transcript in `.requirementbot/sessions/`. |
 | `-v, --verbose` | Stream the agent's text. |
 
-## Model API keys
+## Model credentials
 
-requirementbot uses provider API keys only: set one in the environment (see the top of this page), e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`. `requirementbot models` lists the models your keys give access to.
+requirementbot uses [pi](https://pi.dev)'s credentials. Either set a provider API key in the environment (see the top of this page), or sign in with pi itself, which also supports subscriptions (Claude Pro/Max, ChatGPT Plus/Pro, GitHub Copilot and others):
+
+```bash
+npx @earendil-works/pi-coding-agent   # then type /login and pick a provider
+```
+
+pi stores the credential in `~/.pi/agent/auth.json` (`PI_CODING_AGENT_DIR` moves it), and requirementbot reads it from there. `requirementbot models` lists the models you have access to. Check your provider's terms before using a personal subscription in shared automation; in CI, prefer an API key.
 
 With no `-m`, requirementbot tries the preferred models in order, and when the account refuses one on the first request (a model the account cannot access, no credit left) it says so and moves to the next. A model given with `-m` is never swapped.
 
@@ -146,6 +152,7 @@ Large repositories are split by area, and each area goes to a child agent ([pi-s
 | `.requirementbot/config.json` | Output folder, model, connected sources, last destinations |
 | `.requirementbot/cache/` | Downloaded issues and pages (git-ignored) |
 | `~/.requirementbot/agent/` | Agent home: `models.json`, `mcp.json` (`REQUIREMENTBOT_HOME` moves it) |
+| `~/.pi/agent/auth.json` | Model credentials, written by pi's `/login` |
 
 ## Skills
 

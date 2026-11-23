@@ -41,7 +41,7 @@ export class Agent {
     this.dir = Config.agentDir();
   }
 
-  /** Models that have an API key configured, as `provider/id`. */
+  /** Models that have credentials configured, as `provider/id`. */
   static async models() {
     const agent = new Agent({ cwd: process.cwd() });
     return (await Auth.available(await agent.modelRuntime())).map((m) => `${m.provider}/${m.id}`);
@@ -175,12 +175,11 @@ export class Agent {
       if (slash < 0) throw new Error(`Model must be "provider/id", got "${spec}"`);
       const found = runtime.getModel(spec.slice(0, slash), spec.slice(slash + 1));
       if (!found) throw new Error(`Unknown model "${spec}". Run "requirementbot models" to list available models.`);
-      if (runtime.isUsingOAuth(found.provider)) throw new Error(`"${found.provider}" is signed in with a subscription, which is not supported. Remove it from ${join(this.dir, 'auth.json')} and set its API key instead.`);
       return found;
     }
     const available = await Auth.available(runtime);
     if (!available.length) {
-      throw new Error('No model API key found. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or another provider key.');
+      throw new Error('No model credentials found. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or another provider key, or sign in with pi: run "pi", then "/login".');
     }
     const pick = Agent.candidates(available).find((m) => !skip(m));
     if (!pick) throw new Error('Every available model was refused. Choose one with -m, or check the account\'s billing.');
