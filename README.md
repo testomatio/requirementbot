@@ -117,6 +117,7 @@ npx requirementbot push --dry-run    # reuses the last destination, shows change
 
 For Confluence and Notion, pull treats the target page as the root of the requirements folder.
 Push prints the id of the requirements page it creates: `Requirements page id: <id>`.
+To update pulled pages, push to the parent of the requirements page, not to the requirements page itself.
 
 ### Testomat.io
 
