@@ -20,6 +20,7 @@ npx requirementbot push github:testomatio/doc-map
 | `generate:from-issues` | Fetches issues from connected trackers and builds feature pages and mismatches inside the source from them. Skill: `requirements-from-expected`. |
 | `update:from-issues` | Fetches only issues changed since the last run and updates the pages. |
 | `generate:from-docs [path]` | Builds feature pages from a docs folder, or from connected Confluence/Notion spaces. Skill: `requirements-from-expected`. |
+| `compose` | Composes the shared feature pages from the source folders, without running a skill. See [Views](#views). |
 | `check` | Compares code, issues and docs and records what disagrees, what is not implemented, and what is undocumented. Skill: `detect-product-mismatches`. |
 
 Everything is written to `requirements/` (change it with `-o <dir>`):
@@ -38,6 +39,8 @@ requirements/
   mismatches/          check: mismatches between sources
 ```
 
+This is the `separate` layout. With several sources you can write one page per feature instead, see [Views](#views).
+
 `actual` and `expected` are fixed names: every source folder is inside one of them. `<repo>` is the name of the repository folder, `<source>` the name of the connected source or docs folder. See [docs/structure.md](docs/structure.md).
 
 After each run, requirementbot checks that every page has the sections the skill requires, and sends the agent back once to fix any that are missing.
@@ -46,11 +49,49 @@ Agent options for every generating command:
 
 | Option | |
 | --- | --- |
+| `--view <view>` | `combined`, `sections`, `separate` or `auto`. Default: `auto`. See [Views](#views). |
+| `--rebuild` | Switch to `--view`: move source folders and compose every source again. Runs no skill and fetches nothing. |
 | `-m, --model <provider/id>` | Model, e.g. `anthropic/claude-sonnet-5-5`. Default: the newest Claude Sonnet you have a key for. `requirementbot models` lists them. Also `REQUIREMENTBOT_MODEL` or `"model"` in config. |
 | `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`. |
 | `--no-mcp` | Do not connect MCP servers. |
 | `--session` | Keep the agent transcript in `.requirementbot/sessions/`. |
 | `-v, --verbose` | Stream the agent's text. |
+
+## Views
+
+A product often has several sources: a backend and its clients, issues and docs. By default each source gets its own folder, so one feature can sit on three pages. A view puts a feature on one page.
+
+| View | Feature pages | Fits |
+| --- | --- | --- |
+| `combined` | One page per feature. `## Behaviors` is one list, each behavior tagged with its sources: `[api, web]`. | Clients of the same backend. |
+| `sections` | One page per feature. `## Behaviors` has a `### <source>` subsection per source. | One product whose parts overlap little. |
+| `separate` | A folder per source, as shown above. | Unrelated services. |
+| `auto` | The AI picks one of the three. Default. | |
+
+The view is stored in `requirements/.requirementbot.json` and used by every later run. `auto` composes a single source as `combined`. When either side first has two sources, the AI picks the view once, and the choice is stored. `actual` and `expected` always use the same view.
+
+In `combined` and `sections`, the skill writes each source into a hidden folder. requirementbot then composes the shared pages from it:
+
+```
+requirements/
+  .requirementbot.json   view and page map (hidden)
+  README.md
+  actual/
+    .sources/<source>/   skill output per source (hidden)
+    features/            composed pages
+    mismatches/<source>/ copy of each source's mismatches
+  expected/
+    .sources/<source>/
+    features/
+    mismatches/<source>/
+  mismatches/            check: between sources
+```
+
+Pages composed from code have no `## Sources`. Pages from issues and docs end with `## Sources`: the issues and doc pages the feature came from.
+
+A different `--view` than the stored one is refused: `Requirements use the <view> view. Pass --rebuild to switch.` To switch, run any generating command, or `compose`, with `--view <view> --rebuild`. A rebuild only moves folders and composes every source again, so it costs AI calls for composing but runs no skill. `compose` without `--rebuild` composes again into the current view, for example after a failed compose.
+
+Trees built before views are read as `separate` and keep working. If a composed tree has lost `.requirementbot.json`, the run stops: pass `--view <view> --rebuild`.
 
 ## Model credentials
 
@@ -115,6 +156,8 @@ npx requirementbot push --dry-run    # reuses the last destination, shows change
 | `notion:<page id or URL>` | Mirrors folders as nested pages under the parent page. | Downloads the given page and its nested pages as markdown. |
 | `testomatio:<project-id>` | Turns each folder of `expected/` (`--expected`, default) or `actual/` (`--actual`) into one text requirement of the project. | Writes the pages of the chosen side back into their folders. |
 
+Git and GitHub carry the hidden files (`.sources/`, `.requirementbot.json`), so a clone continues updates where the last run stopped. Confluence, Notion and Testomat.io get only readable pages. Pulling from them is for reading: it cannot continue updates.
+
 For Confluence and Notion, pull treats the target page as the root of the requirements folder.
 Push prints the id of the requirements page it creates: `Requirements page id: <id>`.
 
@@ -137,6 +180,8 @@ The folder's `README.md` comes first, then its other pages, each preceded by a `
 - Hidden folders (`.source`, `.catalog`) and folders with only a `README.md` are skipped. `mismatches/` folders are pushed like any other.
 - Testomat.io needs at least 500 characters per text requirement; shorter folders are skipped with a warning.
 - A requirement keeps the title it was created with. Push finds it again by the id remembered in `.requirementbot/testomatio-pages.json`, or by title. Unchanged folders are not sent again. Push never deletes requirements.
+
+- A `--rebuild` between `separate` and a composed view changes the folders. It creates new requirements and leaves the old ones in Testomat.io.
 
 Set `TESTOMATIO_PROJECT_TOKEN` (or `TESTOMATIO_API_TOKEN`). `TESTOMATIO_PROJECT_ID` is used when no project is given, and `TESTOMATIO_BASE_URL` defaults to `https://app.testomat.io`.
 
