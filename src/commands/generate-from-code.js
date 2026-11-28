@@ -1,8 +1,8 @@
 import { basename, resolve } from 'node:path';
 import { Prompt } from '../agent/prompt.js';
-import { AgentCommand } from './agent-command.js';
+import { SourceCommand } from './source-command.js';
 
-export class GenerateFromCode extends AgentCommand {
+export class GenerateFromCode extends SourceCommand {
   static command = 'generate:from-code';
   static description = 'build requirements from source code (requirements-from-code skill)';
   mode = 'build';
@@ -12,9 +12,11 @@ export class GenerateFromCode extends AgentCommand {
   }
 
   async run(path, options) {
+    this.prepare(options);
     const repo = resolve(this.cwd, path);
-    const tree = this.requirements.actualDir(basename(repo) || 'repo');
+    const name = basename(repo) || 'repo';
+    const tree = this.layout.sourceDir('actual', name);
     const prompt = new Prompt('from-code', { mode: this.mode, repo, output: this.rel(tree) });
-    await this.generate(prompt, options, { tree });
+    await this.build(prompt, options, { side: 'actual', name });
   }
 }

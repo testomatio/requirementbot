@@ -3,9 +3,9 @@ import { Prompt } from '../agent/prompt.js';
 import { log, muted } from '../branding.js';
 import { resetDir, slugify } from '../files.js';
 import { Sources } from '../sources/index.js';
-import { AgentCommand } from './agent-command.js';
+import { SourceCommand } from './source-command.js';
 
-export class GenerateFromDocs extends AgentCommand {
+export class GenerateFromDocs extends SourceCommand {
   static command = 'generate:from-docs';
   static description = 'build requirements from user documentation';
   mode = 'build';
@@ -15,10 +15,11 @@ export class GenerateFromDocs extends AgentCommand {
   }
 
   async run(path, options) {
+    this.prepare(options);
     for (const { name, docs } of await this.docs(path)) {
-      const tree = this.requirements.expectedDir(name);
+      const tree = this.layout.sourceDir('expected', name);
       const prompt = new Prompt('from-docs', { mode: this.mode, name, docs: this.rel(docs), output: this.rel(tree) });
-      await this.generate(prompt, options, { tree });
+      await this.build(prompt, options, { side: 'expected', name });
     }
   }
 
