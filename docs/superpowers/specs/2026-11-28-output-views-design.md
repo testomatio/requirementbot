@@ -48,16 +48,11 @@ Signing in with email and password.
 - Email and password sign-in [api, web]
 - Account locks after 5 failed tries [api]
 - "Remember me" keeps the session for 30 days [web]
-
-## Sources
-- api: `src/auth/login.ts`, `src/auth/lock.ts`
-- web: `app/login/form.tsx`
-- github-web: [#142 Remember me](https://github.com/acme/web/issues/142)
 ```
 
 `sections` page: the same, but `## Behaviors` holds `### api` and `### web` with each source's behaviors.
 
-Composed pages never link into `.sources/`. Source tags name the source; `## Sources` carries the links the source pages already have to the original items (code paths, issues, doc pages). So a composed page reads the same in Confluence or Notion, where `.sources/` is not published.
+Composed pages have no `## Sources` section: they do not list code paths, issues or doc pages. A behavior keeps what its source page wrote for it, such as an issue link from `requirements-from-expected` (`([PAY-140](https://…))`), and gets a tag naming its sources. Where a feature lives in code stays in the hidden per-source catalog (`.sources/<source>/features/.catalog/`). Composed pages never link into `.sources/`, so they read the same in Confluence or Notion, where `.sources/` is not published.
 
 The view applies to the whole tree: `actual/` and `expected/` use the same one.
 
@@ -208,7 +203,6 @@ Composed pages keep the rules of today's feature pages: a `# Title` and a `## Be
 - `combined`: every behavior item ends with a tag of known source names, like `[api, web]`.
 - `sections`: every `###` under `## Behaviors` names a known source.
 - No link points into `.sources/`.
-- `## Sources` exists and lists at least one source.
 
 ## Code changes
 

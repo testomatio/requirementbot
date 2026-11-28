@@ -281,7 +281,7 @@ git commit -m "Copy source mismatches next to composed pages"
 - Consumes: `Layout` (Task 2).
 - Produces:
   - `Requirements#catalogs()` also returns `{ name, path }` for every `<side>/.sources/<name>/features/.catalog`.
-  - `Requirements#validate(dir, kind = 'source', sources: string[] = [])` with a new `kind` `'composed'`, plus `Requirements.COMPOSED_SECTIONS = ['Behaviors', 'Sources']`.
+  - `Requirements#validate(dir, kind = 'source', sources: string[] = [])` with a new `kind` `'composed'`. Composed pages need the same sections as today's feature pages (`Requirements.FEATURE_SECTIONS`), and no `## Sources`.
   - `Requirements#writeIndex(view = 'separate')`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -294,16 +294,17 @@ test('check finds catalogs in .sources', () => {
   assert.deepEqual(new Requirements(root, root).catalogs().map((c) => c.name).sort(), ['api', 'github-web']);
 });
 
-test('composed pages need tags or known sections, Sources, and no .sources links', () => {
+test('composed pages need source tags or known sections, and no .sources links', () => {
   const root = tmp();
   page(root, 'actual/features/README.md', '# Features\n');
-  page(root, 'actual/features/login.md', '# Login\n\n## Behaviors\n- Sign in [api, web]\n- Lockout\n\n## Sources\n- api: [x](../.sources/api/features/login.md)\n');
+  page(root, 'actual/features/login.md', '# Login\n\n## Behaviors\n- Sign in ([PAY-1](https://x.io/PAY-1)) [api, web]\n- Lockout\n- Reset [see](../.sources/api/features/login.md) [api]\n');
   page(root, 'actual/features/cart.md', '# Cart\n\n## Behaviors\n### api\n- Add item\n### ios\n- Swipe\n');
   const problems = new Requirements(root, root).validate(join(root, 'actual/features'), 'composed', ['api', 'web']);
   assert.ok(problems.some((p) => p.includes('login.md') && p.includes('"Lockout"') && p.includes('no source tag')));
+  assert.ok(!problems.some((p) => p.includes('"Sign in')), 'an issue link before the tag is fine');
   assert.ok(problems.some((p) => p.includes('login.md') && p.includes('links into .sources')));
   assert.ok(problems.some((p) => p.includes('cart.md') && p.includes('unknown source "ios"')));
-  assert.ok(problems.some((p) => p.includes('cart.md') && p.includes('missing "## Sources"')));
+  assert.ok(!problems.some((p) => p.includes('Sources')), 'no ## Sources section is required');
 });
 
 test('index of a composed tree links features and source mismatches', () => {
@@ -326,7 +327,7 @@ Expected: FAIL on all three.
 
 - [ ] **Step 3: Implement**
 
-`'composed'` validation: `# Title`, `## Behaviors` with items or `###`, `## Sources`. Each `## Behaviors` item must end with `[a, b]` naming only `sources`, unless it sits under a `###`, which must name a known source. No link target may contain `.sources/`. Messages: `<rel>: behavior "<text>" has no source tag`, `<rel>: unknown source "<name>"`, `<rel>: links into .sources`. In `separate` the existing index stays exactly as today.
+`'composed'` validation: `# Title`, `## Behaviors` with items or `###`. Each `## Behaviors` item must end with `[a, b]` naming only `sources`, unless it sits under a `###`, which must name a known source. No link target may contain `.sources/`. Messages: `<rel>: behavior "<text>" has no source tag`, `<rel>: unknown source "<name>"`, `<rel>: links into .sources`. In `separate` the existing index stays exactly as today.
 
 - [ ] **Step 4: Run all tests, the existing ones in `test/markdown.test.js` included**
 
@@ -482,7 +483,7 @@ test('generate:from-code writes into .sources in a composed view', () => {
 - `fixture(view, script)` makes a temp output folder, writes the tree file with `view`, and creates a `TestCompose` with `{ output: root }`, then calls `prepare({})`.
 - `composedFixture()` is a fixture whose tree file already holds the current hash of one source page.
 - `writeMap(root, side, map)` writes `<side>/.compose.json`.
-- `COMPOSED` is a valid composed page: `# Login`, `## Behaviors` with `- Sign in [api]`, and `## Sources`.
+- `COMPOSED` is a valid composed page: `# Login`, `## Behaviors` with `- Sign in [api]`.
 
 - [ ] **Step 2: Run and see them fail**
 
