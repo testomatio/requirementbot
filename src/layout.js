@@ -99,7 +99,7 @@ export class Layout {
         writeFileSync(dest, readFileSync(src));
         continue;
       }
-      writeFileSync(dest, this.rewriteLinks(readFileSync(src, 'utf8'), src, dest, sourceDir));
+      writeFileSync(dest, this.rewriteLinks(readFileSync(src, 'utf8'), src, dest, { from, to }));
     }
   }
 
@@ -130,16 +130,22 @@ export class Layout {
     renameSync(from, target);
   }
 
-  rewriteLinks(text, src, dest, sourceDir) {
+  rewriteLinks(text, src, dest, { from, to }) {
     const srcFolder = this.posixRel(dirname(src));
     const destFolder = this.posixRel(dirname(dest));
-    const sourceRoot = this.posixRel(sourceDir);
+    const mismatchesRoot = this.posixRel(from);
+    const copyRoot = this.posixRel(to);
+    const sourceRoot = posix.dirname(mismatchesRoot);
     return text.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, bang, label, target) => {
       if (target.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(target)) return whole;
       const [path, ...hash] = target.split('#');
       const resolved = posix.normalize(posix.join(srcFolder, path));
       const composed = this.tree.pages[resolved]?.page;
       if (composed) return `${bang}[${label}](${[posix.relative(destFolder, composed), ...hash].join('#')})`;
+      if (resolved.startsWith(`${mismatchesRoot}/`)) {
+        const copied = posix.join(copyRoot, resolved.slice(mismatchesRoot.length + 1));
+        return `${bang}[${label}](${[posix.relative(destFolder, copied), ...hash].join('#')})`;
+      }
       if (resolved.startsWith(`${sourceRoot}/`)) return label;
       return `${bang}[${label}](${[posix.relative(destFolder, resolved), ...hash].join('#')})`;
     });

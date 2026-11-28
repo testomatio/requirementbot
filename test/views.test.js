@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
@@ -115,7 +115,8 @@ test('pending lists added, changed and removed feature pages', () => {
 
 test('copied mismatches link composed pages, never .sources', () => {
   const { layout, root, tree } = layoutFor('combined');
-  page(root, 'actual/.sources/api/mismatches/README.md', '# Mismatches\n');
+  page(root, 'actual/.sources/api/mismatches/README.md', '# Mismatches\n\n- [Limit](limit.md)\n');
+  page(root, 'actual/.sources/api/mismatches/auth/lock.md', 'See [rules](../../features/auth/login.md#rules).\n');
   page(root, 'actual/.sources/api/mismatches/limit.md',
     '# Limit\n\nSee [login](../features/auth/login.md), [catalog](../features/.catalog/auth.yaml) and [site](https://x.io) and [x](../../../../README.md).\n');
   tree.pages = { 'actual/.sources/api/features/auth/login.md': { page: 'actual/features/auth/login.md', hash: 'h' } };
@@ -127,4 +128,9 @@ test('copied mismatches link composed pages, never .sources', () => {
   assert.ok(text.includes(`[x](${relative(join(root, 'actual/mismatches/api'), join(root, 'README.md'))})`));
   assert.ok(!text.includes('.sources'));
   assert.ok(existsSync(join(root, 'actual/mismatches/api/README.md')));
+  assert.ok(readFileSync(join(root, 'actual/mismatches/api/README.md'), 'utf8').includes('[Limit](limit.md)'));
+  assert.ok(readFileSync(join(root, 'actual/mismatches/api/auth/lock.md'), 'utf8').includes('[rules](../../../features/auth/login.md#rules)'));
+  rmSync(join(root, 'actual/.sources/api/mismatches'), { recursive: true });
+  layout.copyMismatches('actual', 'api');
+  assert.ok(!existsSync(join(root, 'actual/mismatches/api')));
 });
