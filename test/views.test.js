@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { Layout } from '../src/layout.js';
+import { Requirements } from '../src/requirements.js';
 import { TreeFile } from '../src/tree-file.js';
 
 function tmp() {
   return mkdtempSync(join(tmpdir(), 'rb-'));
+}
+
+function layoutFor(view) {
+  const root = tmp();
+  const tree = new TreeFile(root);
+  tree.view = view;
+  return { layout: new Layout(new Requirements(root), tree), root, tree };
+}
+
+function page(root, rel, text = '# Page\n') {
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), text);
 }
 
 function flags(over = {}) {
@@ -51,4 +65,50 @@ test('auto composes as combined', () => {
   const tree = new TreeFile(tmp());
   tree.resolve('auto', flags());
   assert.equal(tree.composing, 'combined');
+});
+
+test('source folder follows the view', () => {
+  const { layout, root } = layoutFor('combined');
+  assert.equal(layout.sourceDir('actual', 'api'), join(root, 'actual', '.sources', 'api'));
+  assert.equal(layoutFor('separate').layout.sourceDir('actual', 'api').endsWith(join('actual', 'api')), true);
+  assert.throws(() => layout.sourceDir('actual', 'features'), /"features" is a reserved name\. Rename the source\./);
+});
+
+test('legacy and composed trees are told apart', () => {
+  const { layout, root } = layoutFor('auto');
+  mkdirSync(join(root, 'actual', 'shop'), { recursive: true });
+  assert.equal(layout.legacy, true);
+  assert.equal(layout.composed, false);
+  mkdirSync(join(root, 'actual', 'features'));
+  assert.equal(layout.composed, true);
+});
+
+test('relayout moves sources and clears composed pages', () => {
+  const { layout, root, tree } = layoutFor('combined');
+  page(root, 'actual/.sources/api/features/auth/login.md');
+  page(root, 'actual/features/auth/login.md');
+  tree.pages = { 'actual/.sources/api/features/auth/login.md': { page: 'actual/features/auth/login.md', hash: 'x' } };
+  layout.relayout('separate');
+  assert.ok(existsSync(join(root, 'actual/api/features/auth/login.md')));
+  assert.ok(!existsSync(join(root, 'actual/features')));
+  assert.deepEqual(tree.pages, {});
+});
+
+test('pending lists added, changed and removed feature pages', () => {
+  const { layout, root, tree } = layoutFor('combined');
+  page(root, 'actual/.sources/api/features/auth/login.md', 'v1');
+  page(root, 'actual/.sources/api/features/README.md');
+  const hashes = layout.hashes('actual', 'api');
+  assert.deepEqual(Object.keys(hashes), ['actual/.sources/api/features/auth/login.md']);
+  tree.pages = {
+    'actual/.sources/api/features/auth/login.md': { page: 'actual/features/auth/login.md', hash: 'old' },
+    'actual/.sources/api/features/auth/logout.md': { page: 'actual/features/auth/logout.md', hash: 'x' },
+    'actual/.sources/web/features/auth/sign-in.md': { page: 'actual/features/auth/login.md', hash: 'y' },
+  };
+  page(root, 'actual/.sources/api/features/cart/add.md');
+  assert.deepEqual(layout.pending('actual', 'api'), {
+    added: ['actual/.sources/api/features/cart/add.md'],
+    changed: ['actual/.sources/api/features/auth/login.md'],
+    removed: ['actual/.sources/api/features/auth/logout.md'],
+  });
 });
