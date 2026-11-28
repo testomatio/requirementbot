@@ -5,7 +5,7 @@ The source `{{source}}` was just built into `{{dir}}`. Merge its feature pages i
 
 {{layout}}
 
-Source pages to place, paths relative to the output folder:
+Source pages to place:
 
 - Added:
 {{added}}
@@ -44,7 +44,7 @@ Rules:
 - docs-user-guide: [Saved cards](https://docs.acme.io/checkout/saved-cards)
 ```
 
-When done, write a JSON object to `{{mapFile}}`: `{ "<source page path>": "<composed page path>" }` for every source page you placed, added or changed. Use paths relative to the output folder, exactly as given in the lists above. Leave removed pages out.
+When done, write a JSON object to `{{mapFile}}`: `{ "<source page path>": "<composed page path>" }` for every source page you placed, added or changed. Use the paths exactly as given in the lists above. Leave removed pages out.
 
 Check before you finish: each behavior fits the view layout above, no link points into `.sources/`, `## Sources` is there on `expected` and not on `actual`, every page has a title, every folder has a `README.md`.
 
