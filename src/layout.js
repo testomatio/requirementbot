@@ -141,7 +141,7 @@ export class Layout {
       const composed = this.tree.pages[resolved]?.page;
       if (composed) return `${bang}[${label}](${[posix.relative(destFolder, composed), ...hash].join('#')})`;
       if (resolved.startsWith(`${sourceRoot}/`)) return label;
-      return whole;
+      return `${bang}[${label}](${[posix.relative(destFolder, resolved), ...hash].join('#')})`;
     });
   }
 
