@@ -112,3 +112,18 @@ test('pending lists added, changed and removed feature pages', () => {
     removed: ['actual/.sources/api/features/auth/logout.md'],
   });
 });
+
+test('copied mismatches link composed pages, never .sources', () => {
+  const { layout, root, tree } = layoutFor('combined');
+  page(root, 'actual/.sources/api/mismatches/README.md', '# Mismatches\n');
+  page(root, 'actual/.sources/api/mismatches/limit.md',
+    '# Limit\n\nSee [login](../features/auth/login.md), [catalog](../features/.catalog/auth.yaml) and [site](https://x.io).\n');
+  tree.pages = { 'actual/.sources/api/features/auth/login.md': { page: 'actual/features/auth/login.md', hash: 'h' } };
+  layout.copyMismatches('actual', 'api');
+  const text = readFileSync(join(root, 'actual/mismatches/api/limit.md'), 'utf8');
+  assert.ok(text.includes('[login](../../features/auth/login.md)'));
+  assert.ok(text.includes('catalog and'));
+  assert.ok(text.includes('[site](https://x.io)'));
+  assert.ok(!text.includes('.sources'));
+  assert.ok(existsSync(join(root, 'actual/mismatches/api/README.md')));
+});

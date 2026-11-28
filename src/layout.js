@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { basename, join, relative, sep } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, posix, relative, sep } from 'node:path';
 
 /**
  * Where each source's skill output lives, per view:
@@ -83,6 +83,26 @@ export class Layout {
     };
   }
 
+  /** Replace `<side>/mismatches/<name>/` with a copy of the source's mismatches; no link points into `.sources`. */
+  copyMismatches(side, name) {
+    const sourceDir = this.sourceDir(side, name);
+    const from = join(sourceDir, 'mismatches');
+    const to = join(this.requirements.root, side, 'mismatches', name);
+    rmSync(to, { recursive: true, force: true });
+    if (!existsSync(from)) return;
+    for (const rel of readdirSync(from, { recursive: true, withFileTypes: true })) {
+      if (!rel.isFile()) continue;
+      const src = join(rel.parentPath, rel.name);
+      const dest = join(to, relative(from, src));
+      mkdirSync(dirname(dest), { recursive: true });
+      if (!rel.name.endsWith('.md')) {
+        writeFileSync(dest, readFileSync(src));
+        continue;
+      }
+      writeFileSync(dest, this.rewriteLinks(readFileSync(src, 'utf8'), src, dest, sourceDir));
+    }
+  }
+
   dirFor(view, side, name) {
     return join(this.parentFor(view, side), name);
   }
@@ -108,6 +128,25 @@ export class Layout {
     if (from === target) return;
     mkdirSync(this.parentFor(view, side), { recursive: true });
     renameSync(from, target);
+  }
+
+  rewriteLinks(text, src, dest, sourceDir) {
+    const srcFolder = this.posixRel(dirname(src));
+    const destFolder = this.posixRel(dirname(dest));
+    const sourceRoot = this.posixRel(sourceDir);
+    return text.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, bang, label, target) => {
+      if (target.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(target)) return whole;
+      const [path, ...hash] = target.split('#');
+      const resolved = posix.normalize(posix.join(srcFolder, path));
+      const composed = this.tree.pages[resolved]?.page;
+      if (composed) return `${bang}[${label}](${[posix.relative(destFolder, composed), ...hash].join('#')})`;
+      if (resolved.startsWith(`${sourceRoot}/`)) return label;
+      return whole;
+    });
+  }
+
+  posixRel(path) {
+    return relative(this.requirements.root, path).split(sep).join('/');
   }
 
   dropEmptyHidden(base) {
