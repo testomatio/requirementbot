@@ -171,7 +171,7 @@ A new prompt, `prompts/view.md`. It runs when either side first has two sources.
 
 requirementbot writes the view to the tree file and prints the reason. If the answer is not one of the three, stop with an error; nothing is composed.
 
-With one source the view stays `auto`. That source is composed as `combined`, since with one source both page shapes are the same. When the decision is `separate`, on both sides the source folders move from `.sources/<source>/` to `<source>/`, and the composed `features/` and `mismatches/` are deleted along with `pages`. These are file moves, without AI.
+With one source the view stays `auto`, and that source is composed as `combined`. When the decision is `combined`, the pages already composed stay. When it is `sections`, the composed `features/` and `mismatches/` are deleted along with `pages`, and every source is composed again in the `sections` shape. When the decision is `separate`, on both sides the source folders move from `.sources/<source>/` to `<source>/`, and the composed `features/` and `mismatches/` are deleted along with `pages`. These are file moves, without AI.
 
 The decision is made once. Later runs read it from the tree file.
 

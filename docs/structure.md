@@ -32,7 +32,7 @@ requirements/
   mismatches/                      mismatches between sources
 ```
 
-# EXAMPLES
+## EXAMPLES
 ```
     jira-abc-123/                     e.g. `jira-abc-123`
       README.md 
@@ -72,7 +72,7 @@ requirements/
       mismatches/
 ```
 
-# Composed layout
+## Composed layout
 
 `combined` and `sections` put each feature on one page. The skill writes each source into a hidden folder, and requirementbot composes the shared pages from it.
 
