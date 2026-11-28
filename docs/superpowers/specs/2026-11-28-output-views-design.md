@@ -52,7 +52,23 @@ Signing in with email and password.
 
 `sections` page: the same, but `## Behaviors` holds `### api` and `### web` with each source's behaviors.
 
-Composed pages have no `## Sources` section: they do not list code paths, issues or doc pages. A behavior keeps what its source page wrote for it, such as an issue link from `requirements-from-expected` (`([PAY-140](https://…))`), and gets a tag naming its sources. Where a feature lives in code stays in the hidden per-source catalog (`.sources/<source>/features/.catalog/`). Composed pages never link into `.sources/`, so they read the same in Confluence or Notion, where `.sources/` is not published.
+**Actual** pages (from code) have no `## Sources` section: they do not list code paths. Where a feature lives in code stays in the hidden per-source catalog (`.sources/<source>/features/.catalog/`).
+
+**Expected** pages (from issues and docs) end with `## Sources`: the issues and doc pages the feature came from, grouped by source.
+
+```markdown
+# Save a card
+Checkout › Save a card
+
+## Behaviors
+- Customer can save up to 10 cards ([PAY-140](https://acme.atlassian.net/browse/PAY-140)) [jira-pay, docs-user-guide]
+
+## Sources
+- jira-pay: [PAY-100](https://acme.atlassian.net/browse/PAY-100), [PAY-140](https://acme.atlassian.net/browse/PAY-140)
+- docs-user-guide: [Saved cards](https://docs.acme.io/checkout/saved-cards)
+```
+
+On both sides, a behavior keeps what its source page wrote for it, such as an issue link, and gets a tag naming its sources. Composed pages never link into `.sources/`, so they read the same in Confluence or Notion, where `.sources/` is not published.
 
 The view applies to the whole tree: `actual/` and `expected/` use the same one.
 
@@ -203,6 +219,8 @@ Composed pages keep the rules of today's feature pages: a `# Title` and a `## Be
 - `combined`: every behavior item ends with a tag of known source names, like `[api, web]`.
 - `sections`: every `###` under `## Behaviors` names a known source.
 - No link points into `.sources/`.
+- `expected/`: `## Sources` exists and lists at least one item.
+- `actual/`: no `## Sources` section.
 
 ## Code changes
 

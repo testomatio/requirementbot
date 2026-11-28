@@ -281,7 +281,7 @@ git commit -m "Copy source mismatches next to composed pages"
 - Consumes: `Layout` (Task 2).
 - Produces:
   - `Requirements#catalogs()` also returns `{ name, path }` for every `<side>/.sources/<name>/features/.catalog`.
-  - `Requirements#validate(dir, kind = 'source', sources: string[] = [])` with a new `kind` `'composed'`. Composed pages need the same sections as today's feature pages (`Requirements.FEATURE_SECTIONS`), and no `## Sources`.
+  - `Requirements#validate(dir, kind = 'source', sources: string[] = [])` with a new `kind` `'composed'`. The side is the name of `dir`'s parent folder (`actual` or `expected`). Composed pages need `Requirements.FEATURE_SECTIONS`; expected pages also need `## Sources`, and actual pages must not have one.
   - `Requirements#writeIndex(view = 'separate')`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -304,7 +304,22 @@ test('composed pages need source tags or known sections, and no .sources links',
   assert.ok(!problems.some((p) => p.includes('"Sign in')), 'an issue link before the tag is fine');
   assert.ok(problems.some((p) => p.includes('login.md') && p.includes('links into .sources')));
   assert.ok(problems.some((p) => p.includes('cart.md') && p.includes('unknown source "ios"')));
-  assert.ok(!problems.some((p) => p.includes('Sources')), 'no ## Sources section is required');
+  assert.ok(!problems.some((p) => p.includes('"## Sources"')), 'actual pages need no Sources');
+});
+
+test('expected pages list their sources; actual pages must not', () => {
+  const root = tmp();
+  page(root, 'expected/features/README.md', '# Features\n');
+  page(root, 'expected/features/card.md', '# Card\n\n## Behaviors\n- Up to 10 cards [jira-pay]\n');
+  page(root, 'expected/features/limit.md', '# Limit\n\n## Behaviors\n- Limit [jira-pay]\n\n## Sources\n- jira-pay: [PAY-1](https://x.io/PAY-1)\n');
+  page(root, 'actual/features/README.md', '# Features\n');
+  page(root, 'actual/features/login.md', '# Login\n\n## Behaviors\n- Sign in [api]\n\n## Sources\n- api: `src/login.ts`\n');
+  const reqs = new Requirements(root, root);
+  const expected = reqs.validate(join(root, 'expected/features'), 'composed', ['jira-pay']);
+  assert.ok(expected.some((p) => p.includes('card.md') && p.includes('missing "## Sources"')));
+  assert.ok(!expected.some((p) => p.includes('limit.md')));
+  const actual = reqs.validate(join(root, 'actual/features'), 'composed', ['api']);
+  assert.ok(actual.some((p) => p.includes('login.md') && p.includes('"## Sources" is for expected pages only')));
 });
 
 test('index of a composed tree links features and source mismatches', () => {
@@ -327,7 +342,7 @@ Expected: FAIL on all three.
 
 - [ ] **Step 3: Implement**
 
-`'composed'` validation: `# Title`, `## Behaviors` with items or `###`. Each `## Behaviors` item must end with `[a, b]` naming only `sources`, unless it sits under a `###`, which must name a known source. No link target may contain `.sources/`. Messages: `<rel>: behavior "<text>" has no source tag`, `<rel>: unknown source "<name>"`, `<rel>: links into .sources`. In `separate` the existing index stays exactly as today.
+`'composed'` validation: `# Title`, `## Behaviors` with items or `###`. Each `## Behaviors` item must end with `[a, b]` naming only `sources`, unless it sits under a `###`, which must name a known source. No link target may contain `.sources/`. On `expected`, `## Sources` is required (`<rel>: missing "## Sources" section`); on `actual` it is an error (`<rel>: "## Sources" is for expected pages only`). Messages: `<rel>: behavior "<text>" has no source tag`, `<rel>: unknown source "<name>"`, `<rel>: links into .sources`. In `separate` the existing index stays exactly as today.
 
 - [ ] **Step 4: Run all tests, the existing ones in `test/markdown.test.js` included**
 
@@ -368,6 +383,7 @@ test('compose prompt carries the view layout and the map file', () => {
   assert.ok(text.includes('r/actual/.compose.json'));
   assert.ok(text.includes('### <source>'));
   assert.ok(text.includes('.sources/'), 'forbids links into .sources');
+  assert.ok(text.includes('## Sources'), 'says when a Sources section is written');
   const combined = Prompt.read('partials/view-combined');
   assert.ok(combined.includes('[api, web]'));
   const view = String(new Prompt('view', { catalogs: '- api: `x`' }));
@@ -382,7 +398,7 @@ Expected: FAIL, `ENOENT ... prompts/compose.md`
 
 - [ ] **Step 3: Write the prompts**
 
-Each prompt starts with `<!-- Values: ... -->`, so the existing "every prompt file renders" test covers it. `compose.md` carries the rules from the spec's Compose section word for word, and ends with `{{> non-interactive}}`. `view.md` carries the three rules from "Deciding auto" and says to answer with the word first. The partials show the page shapes from the spec's "The views".
+Each prompt starts with `<!-- Values: ... -->`, so the existing "every prompt file renders" test covers it. `compose.md` carries the rules from the spec's Compose section word for word, and ends with `{{> non-interactive}}`. `view.md` carries the three rules from "Deciding auto" and says to answer with the word first. The partials show the page shapes from the spec's "The views". `compose.md` says: on `expected`, end each page with `## Sources` listing the issues and doc pages per source; on `actual`, no `## Sources` and no code paths.
 
 - [ ] **Step 4: Run the tests**
 
