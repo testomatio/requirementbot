@@ -11,8 +11,7 @@ export class GenerateFromCode extends SourceCommand {
     return super.configure(cmd).argument('[path]', 'repository to read', '.');
   }
 
-  async run(path, options) {
-    this.prepare(options);
+  async buildSources(path, options) {
     const repo = resolve(this.cwd, path);
     const name = basename(repo) || 'repo';
     const tree = this.layout.sourceDir('actual', name);

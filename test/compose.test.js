@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { Compose } from '../src/commands/compose.js';
 import { GenerateFromCode } from '../src/commands/generate-from-code.js';
+import { GenerateFromIssues } from '../src/commands/generate-from-issues.js';
 import { Requirements } from '../src/requirements.js';
 
 const COMPOSED = '# Login\n\n## Behaviors\n- Sign in [api]\n';
@@ -158,6 +159,46 @@ test('a reserved source name is refused', async () => {
   writeTree(root, 'combined');
   const cmd = new (faked(GenerateFromCode, [], () => 'x'))({ output: root });
   await assert.rejects(cmd.run(join(tmp(), 'features'), {}), /"features" is a reserved name\. Rename the source\./);
+});
+
+test('generate:from-code --rebuild composes without running the skill', async () => {
+  const root = tmp();
+  writeTree(root, 'separate');
+  page(root, 'actual/shop/features/login.md');
+  const prompts = [];
+  const cmd = new (faked(GenerateFromCode, prompts, () => {
+    composed(root, 'actual/features/login.md', COMPOSED.replace('[api]', '[shop]'));
+    writeMap(root, 'actual', { 'actual/.sources/shop/features/login.md': 'actual/features/login.md' });
+    return 'composed';
+  }))({ output: root });
+  cmd.cwd = root;
+  cmd.requirements = new Requirements(root, root);
+  await cmd.run(join(tmp(), 'shop'), { view: 'combined', rebuild: true });
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0].includes('Compose'));
+  assert.equal(cmd.tree.pages['actual/.sources/shop/features/login.md'].page, 'actual/features/login.md');
+});
+
+test('generate:from-issues refuses a reserved name before fetching', async () => {
+  const root = tmp();
+  writeTree(root, 'combined');
+  const cmd = new (faked(GenerateFromIssues, [], () => 'x'))({ output: root });
+  cmd.requirements = new Requirements(root, root);
+  cmd.config.data.sources = { features: { kind: 'github', target: 'acme/web' } };
+  cmd.config.save = () => assert.fail('config saved');
+  await assert.rejects(cmd.run({}), /"features" is a reserved name\. Rename the source\./);
+  assert.equal(cmd.config.data.sources.features.lastFetch, undefined);
+});
+
+test('the view prompt lists every source with its catalog and README', async () => {
+  const { cmd, root, prompts } = fixture('auto', () => 'combined\nSame features.');
+  page(root, 'actual/.sources/api/features/a.md');
+  page(root, 'expected/.sources/docs/features/b.md');
+  page(root, 'expected/.sources/jira/features/c.md');
+  await cmd.decideView({});
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0].includes('api (actual): catalog `actual/.sources/api/features/.catalog`, README `actual/.sources/api/README.md`'));
+  assert.ok(prompts[0].includes('jira (expected)'));
 });
 
 function fixture(view, script = () => '') {

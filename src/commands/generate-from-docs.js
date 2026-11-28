@@ -14,8 +14,7 @@ export class GenerateFromDocs extends SourceCommand {
     return super.configure(cmd).argument('[path]', 'local docs folder; connected Confluence/Notion sources when omitted');
   }
 
-  async run(path, options) {
-    this.prepare(options);
+  async buildSources(path, options) {
     for (const { name, docs } of await this.docs(path)) {
       const tree = this.layout.sourceDir('expected', name);
       const prompt = new Prompt('from-docs', { mode: this.mode, name, docs: this.rel(docs), output: this.rel(tree) });

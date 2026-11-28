@@ -16,6 +16,19 @@ export class SourceCommand extends AgentCommand {
       .option('--rebuild', 'switch to --view: move source folders and compose again, without running skills');
   }
 
+  /** Resolve the view, then build the sources. With `--rebuild`, only re-compose: no skill, no fetch. */
+  async run(...args) {
+    const options = args.at(-1);
+    this.prepare(options);
+    if (options.rebuild) return this.compose(options);
+    return this.buildSources(...args);
+  }
+
+  /** Fetch and build each source through `build`. The base only composes. */
+  async buildSources(options) {
+    await this.compose(options);
+  }
+
   /** Resolve the view and keep the tree file and layout on `this`. On `--rebuild`, move the folders. */
   prepare(options) {
     mkdirSync(this.requirements.root, { recursive: true });
@@ -58,7 +71,10 @@ export class SourceCommand extends AgentCommand {
 
   /** Ask the agent which view fits the sources. */
   async decideView(options) {
-    const catalogs = this.requirements.catalogs().map((c) => `${c.name}: \`${this.rel(c.path)}\``);
+    const catalogs = Layout.SIDES.flatMap((side) => this.layout.sources(side).map((name) => {
+      const dir = this.layout.sourceDir(side, name);
+      return `${name} (${side}): catalog \`${this.rel(join(dir, 'features', '.catalog'))}\`, README \`${this.rel(join(dir, 'README.md'))}\``;
+    }));
     const prompt = new Prompt('view', { catalogs: listOrNone(catalogs) });
     const answer = (await (await this.agent(options)).run(prompt)).trim();
     const [first, ...rest] = answer.split('\n');
