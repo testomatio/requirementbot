@@ -38,13 +38,13 @@ export class AgentCommand extends Command {
    * Run a generating prompt, check the produced tree once, and send the agent back to fix
    * missing sections. Prints the agent's report to stdout.
    * @param {Prompt} prompt
-   * @param {{ tree: string, kind?: 'source'|'product-mismatches'|'composed', sources?: string[] }} target
+   * @param {{ tree: string, kind?: 'source'|'product-mismatches'|'composed', sources?: string[], view?: string }} target
    */
-  async generate(prompt, options, { tree, kind = 'source', sources = [] }) {
+  async generate(prompt, options, { tree, kind = 'source', sources = [], view }) {
     process.stderr.write(`${banner()}\n\n`);
     const answer = await (await this.agent(options)).run(prompt, {
       followUps: [async () => {
-        const problems = this.requirements.validate(tree, kind, sources);
+        const problems = this.requirements.validate(tree, kind, sources, view);
         if (!problems.length) return undefined;
         warn(`${problems.length} structure problem(s) found, asking the agent to fix them`);
         return new Prompt('fix', { problems: Prompt.list(problems.slice(0, 80)) });
@@ -52,7 +52,7 @@ export class AgentCommand extends Command {
     });
     this.requirements.writeIndex(this.tree?.view || new TreeFile(this.requirements.root).view);
     process.stdout.write(`${answer.trim()}\n`);
-    const remaining = this.requirements.validate(tree, kind, sources);
+    const remaining = this.requirements.validate(tree, kind, sources, view);
     if (remaining.length) {
       warn(`${remaining.length} structure problem(s) remain:`);
       for (const problem of remaining.slice(0, 20)) process.stderr.write(`  ${muted(problem)}\n`);

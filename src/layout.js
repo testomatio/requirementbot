@@ -42,8 +42,11 @@ export class Layout {
     return Layout.SIDES.some((side) => this.names(join(this.requirements.root, side)).length > 0);
   }
 
-  /** Move every source to where `view` puts it, drop composed pages and forget them. No AI. */
+  /** Move every source to where `view` puts it, drop composed pages and forget them. No AI. Refuses a source folder with a reserved name. */
   relayout(view) {
+    const taken = Layout.SIDES.flatMap((side) => Layout.RESERVED.map((name) => `${side}/${name}`))
+      .find((rel) => this.isSourceOutput(join(this.requirements.root, rel)));
+    if (taken) throw new Error(`${taken} is a source folder with a reserved name. Rename or move it, then run again.`);
     for (const side of Layout.SIDES) {
       const base = join(this.requirements.root, side);
       const found = [...this.names(base), ...this.names(join(base, Layout.HIDDEN))];
@@ -153,6 +156,11 @@ export class Layout {
 
   posixRel(path) {
     return relative(this.requirements.root, path).split(sep).join('/');
+  }
+
+  isSourceOutput(dir) {
+    if (existsSync(join(dir, 'features', '.catalog'))) return true;
+    return existsSync(join(dir, 'README.md')) && existsSync(join(dir, 'features'));
   }
 
   dropEmptyHidden(base) {

@@ -15,7 +15,7 @@ export class TreeFile {
     /** @type {Record<string, { page: string, hash: string }>} */
     this.pages = {};
     if (!this.exists) return;
-    const data = JSON.parse(readFileSync(this.file, 'utf8'));
+    const data = this.read();
     this.view = data.view;
     this.pages = data.pages || {};
   }
@@ -40,6 +40,7 @@ export class TreeFile {
 
   /**
    * Decide the view from `--view`, the stored file and the tree state; store it.
+   * On `--rebuild`, only return the view: the caller stores it once the folders moved.
    * @param {string | undefined} requested
    * @param {{ rebuild: boolean, composed: boolean, legacy: boolean }} state
    */
@@ -48,7 +49,7 @@ export class TreeFile {
       throw new Error(`Unknown view "${requested}". Use ${TreeFile.VIEWS.slice(0, -1).join(', ')} or ${TreeFile.VIEWS.at(-1)}.`);
     }
     if (rebuild && !requested) throw new Error('--rebuild needs --view <view>.');
-    if (rebuild) return this.store(requested);
+    if (rebuild) return requested;
     if (!this.view && composed) {
       throw new Error(`Requirements in ${this.root} have no ${TreeFile.NAME}. Pass --view <view> --rebuild.`);
     }
@@ -59,9 +60,18 @@ export class TreeFile {
     return this.store(this.view || requested || 'auto');
   }
 
+  /** Set the view and save the file. */
   store(view) {
     this.view = view;
     this.save();
     return view;
+  }
+
+  read() {
+    try {
+      return JSON.parse(readFileSync(this.file, 'utf8'));
+    } catch (err) {
+      throw new Error(`Cannot read ${this.file}: ${err.message}`);
+    }
   }
 }

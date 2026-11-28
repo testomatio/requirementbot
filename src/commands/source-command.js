@@ -49,16 +49,14 @@ export class SourceCommand extends AgentCommand {
 
   /** Merge pending source pages into `<side>/features`, copy mismatches and write the index. */
   async compose(options) {
-    if (this.tree.view === 'separate') return;
     if (this.tree.view === 'auto' && Layout.SIDES.some((side) => this.layout.sources(side).length >= 2)) {
       const view = await this.decideView(options);
-      if (view === 'separate') {
-        this.layout.relayout('separate');
-        this.tree.store('separate');
-        this.requirements.writeIndex('separate');
-        return;
-      }
+      if (view !== 'combined') this.layout.relayout(view);
       this.tree.store(view);
+    }
+    if (this.tree.view === 'separate') {
+      this.requirements.writeIndex('separate');
+      return;
     }
     for (const side of Layout.SIDES) {
       for (const name of this.layout.sources(side)) await this.composeSource(side, name, options);
@@ -79,7 +77,7 @@ export class SourceCommand extends AgentCommand {
     const answer = (await (await this.agent(options)).run(prompt)).trim();
     const [first, ...rest] = answer.split('\n');
     const view = first.trim().split(' ')[0].toLowerCase().replace(/[^a-z]/g, '');
-    if (!SourceCommand.DECIDED.includes(view)) throw new Error(`Could not decide the view: "${answer}".`);
+    if (!SourceCommand.DECIDED.includes(view)) throw new Error(`Could not decide the view: "${answer}". Run requirementbot compose to retry.`);
     log(`View: ${view}. ${rest.join(' ').trim()}`);
     return view;
   }
@@ -107,19 +105,32 @@ export class SourceCommand extends AgentCommand {
       layout: Prompt.read(`partials/view-${this.tree.composing}`),
     });
     rmSync(mapFile, { force: true });
-    await this.generate(prompt, options, { tree: features, kind: 'composed', sources });
+    await this.generate(prompt, options, { tree: features, kind: 'composed', sources, view: this.tree.composing });
     if (!existsSync(mapFile)) {
       warn(`Compose of ${name} wrote no page map; its pages stay pending`);
       return;
     }
+    const map = this.readMap(mapFile);
+    rmSync(mapFile);
+    if (!map) {
+      warn(`Compose of ${name} wrote an unreadable page map; its pages stay pending`);
+      return;
+    }
     const placed = [...pending.added, ...pending.changed];
-    for (const [src, page] of Object.entries(JSON.parse(readFileSync(mapFile, 'utf8')))) {
+    for (const [src, page] of Object.entries(map)) {
       const key = this.toOutput(src);
       if (placed.includes(key)) this.tree.pages[key] = { page: this.toOutput(page), hash: hashes[key] };
     }
     for (const path of pending.removed) delete this.tree.pages[path];
-    rmSync(mapFile);
     this.tree.save();
+  }
+
+  readMap(file) {
+    try {
+      return JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      return undefined;
+    }
   }
 
   /** This source's `{ sourcePage: composedPage }`, with paths relative to the working directory. */

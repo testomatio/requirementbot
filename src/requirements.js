@@ -48,8 +48,9 @@ export class Requirements {
   catalogs() {
     const catalogs = [];
     const add = (name, dir) => existsSync(join(dir, 'features', '.catalog')) && catalogs.push({ name, path: join(dir, 'features', '.catalog') });
-    for (const name of this.subdirs(Requirements.ACTUAL)) add(name, this.actualDir(name));
-    for (const name of this.subdirs(Requirements.EXPECTED)) add(name, this.expectedDir(name));
+    const sources = (side) => this.subdirs(side).filter((name) => !Layout.RESERVED.includes(name));
+    for (const name of sources(Requirements.ACTUAL)) add(name, this.actualDir(name));
+    for (const name of sources(Requirements.EXPECTED)) add(name, this.expectedDir(name));
     for (const side of Layout.SIDES) {
       const hidden = join(this.root, side, Layout.HIDDEN);
       if (!existsSync(hidden)) continue;
@@ -94,9 +95,10 @@ export class Requirements {
    * @param {string} dir a generated tree: a source folder in `actual/` or `expected/`, or product mismatches
    * @param {'source'|'product-mismatches'|'composed'} kind `composed`: shared feature pages in `<side>/features`
    * @param {string[]} sources known source names, for `composed`
+   * @param {'combined'|'sections'} [view] page shape a `composed` tree must have
    * @returns {string[]} problems
    */
-  validate(dir, kind = 'source', sources = []) {
+  validate(dir, kind = 'source', sources = [], view = undefined) {
     const problems = [];
     if (!existsSync(join(dir, 'README.md'))) problems.push(`${relative(this.cwd, dir)}/README.md is missing`);
     for (const file of this.files(dir).filter((f) => basename(f) !== 'README.md')) {
@@ -106,7 +108,7 @@ export class Requirements {
       const text = readFileSync(file, 'utf8');
       const doc = mdq(text);
       if (kind === 'composed') {
-        problems.push(...new ComposedPage(rel, doc, text, basename(dirname(resolve(dir))), sources).problems());
+        problems.push(...new ComposedPage(rel, doc, text, basename(dirname(resolve(dir))), sources, view).problems());
         continue;
       }
       if (!doc.query('h1').exists()) problems.push(`${rel}: no "# Title" heading`);
@@ -169,12 +171,13 @@ export class Requirements {
 
 /** Structure checks of one shared feature page (a `composed` tree). */
 class ComposedPage {
-  constructor(rel, doc, text, side, sources) {
+  constructor(rel, doc, text, side, sources, view) {
     this.rel = rel;
     this.doc = doc;
     this.text = text;
     this.side = side;
     this.sources = sources;
+    this.view = view;
   }
 
   problems() {
@@ -189,6 +192,9 @@ class ComposedPage {
     if (this.linkTargets().some((target) => target.split(/[\\/]/).includes(Layout.HIDDEN))) problems.push(`${this.rel}: links into .sources`);
     const hasSources = this.doc.section('Sources').exists();
     if (this.side === Requirements.EXPECTED && !hasSources) problems.push(`${this.rel}: missing "## Sources" section`);
+    if (this.side === Requirements.EXPECTED && hasSources && !this.doc.query('section("Sources") item').exists()) {
+      problems.push(`${this.rel}: "## Sources" lists no sources`);
+    }
     if (this.side === Requirements.ACTUAL && hasSources) problems.push(`${this.rel}: "## Sources" is for expected pages only`);
     return problems;
   }
@@ -207,12 +213,20 @@ class ComposedPage {
         grouped = true;
         const name = line.slice(4).trim();
         if (!this.sources.includes(name)) problems.push(`${this.rel}: unknown source "${name}"`);
+        if (this.view === 'combined') problems.push(`${this.rel}: "### ${name}" groups are for the sections view; tag each behavior instead`);
         continue;
       }
-      if (grouped || !line.startsWith('- ')) continue;
+      if (!line.startsWith('- ')) continue;
+      const behavior = line.slice(2).trim();
+      if (this.view === 'sections') {
+        if (!grouped) problems.push(`${this.rel}: behavior "${behavior}" is outside a "### <source>" group`);
+        if (ComposedPage.tag(line.trim())) problems.push(`${this.rel}: behavior "${behavior}" has a source tag; the sections view uses "### <source>" groups`);
+        continue;
+      }
+      if (grouped && !this.view) continue;
       const names = ComposedPage.tag(line.trim());
       if (!names) {
-        problems.push(`${this.rel}: behavior "${line.slice(2).trim()}" has no source tag`);
+        problems.push(`${this.rel}: behavior "${behavior}" has no source tag`);
         continue;
       }
       for (const name of names.filter((n) => !this.sources.includes(n))) problems.push(`${this.rel}: unknown source "${name}"`);

@@ -85,7 +85,7 @@ test('auto answer outside the three views is an error', async () => {
   const { cmd, root } = fixture('auto', () => 'maybe combined');
   page(root, 'actual/.sources/api/features/a.md');
   page(root, 'actual/.sources/web/features/b.md');
-  await assert.rejects(cmd.compose({}), /Could not decide the view: "maybe combined"\./);
+  await assert.rejects(cmd.compose({}), /^Error: Could not decide the view: "maybe combined"\. Run requirementbot compose to retry\.$/);
 });
 
 test('compose paths are relative to the working directory; the map is stored relative to the output', async () => {
@@ -201,6 +201,72 @@ test('the view prompt lists every source with its catalog and README', async () 
   assert.ok(prompts[0].includes('jira (expected)'));
 });
 
+test('auto deciding sections composes every source again in that shape', async () => {
+  const { cmd, root, prompts } = composedFixture((p) => {
+    if (!p.includes('Compose')) return 'sections\nParts overlap little.';
+    return 'done';
+  }, 'auto');
+  page(root, 'actual/.sources/web/features/auth/sign-in.md', SOURCE);
+  page(root, 'actual/mismatches/api/README.md', '# Mismatches\n');
+  await cmd.compose({});
+  assert.equal(cmd.tree.view, 'sections');
+  assert.equal(JSON.parse(readFileSync(join(root, '.requirementbot.json'), 'utf8')).view, 'sections');
+  assert.equal(prompts.length, 3);
+  assert.ok(prompts[1].includes('The view is `sections`'));
+  assert.ok(prompts[1].includes('- Added:\n- actual/.sources/api/features/auth/login.md'));
+  assert.ok(prompts[2].includes('- Added:\n- actual/.sources/web/features/auth/sign-in.md'));
+  assert.ok(!existsSync(join(root, 'actual/features/auth/login.md')), 'combined pages are dropped');
+  assert.deepEqual(cmd.tree.pages, {});
+  assert.equal(cmd.layout.pending('actual', 'api').added.length, 1);
+});
+
+test('a rebuild to separate writes a separate index', async () => {
+  const { cmd, root } = composedFixture();
+  page(root, 'actual/.sources/api/README.md', '# Api\n');
+  cmd.requirements.writeIndex('combined');
+  assert.ok(readFileSync(join(root, 'README.md'), 'utf8').includes('features/README.md'));
+  await cmd.run({ view: 'separate', rebuild: true });
+  const index = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.ok(!index.includes('features/README.md'));
+  assert.ok(index.includes('- [Api](actual/api/README.md)'));
+});
+
+test('an unreadable page map leaves pages pending and composes the rest', async () => {
+  const { cmd, root } = fixture('combined', (p) => {
+    if (p.includes('The source `api`')) {
+      writeFileSync(join(root, 'actual/.compose.json'), '{ not json');
+      return 'done';
+    }
+    composed(root, 'expected/features/b.md', '# B\n\n## Behaviors\n- Limit [jira]\n\n## Sources\n- jira: PAY-1\n');
+    writeMap(root, 'expected', { 'expected/.sources/jira/features/b.md': 'expected/features/b.md' });
+    return 'done';
+  });
+  page(root, 'actual/.sources/api/features/a.md');
+  page(root, 'actual/.sources/api/mismatches/README.md', '# Mismatches\n');
+  page(root, 'expected/.sources/jira/features/b.md');
+  await cmd.compose({});
+  assert.ok(!existsSync(join(root, 'actual/.compose.json')));
+  assert.equal(cmd.layout.pending('actual', 'api').added.length, 1);
+  assert.equal(cmd.tree.pages['expected/.sources/jira/features/b.md'].page, 'expected/features/b.md');
+  assert.ok(existsSync(join(root, 'actual/mismatches/api/README.md')));
+  assert.ok(readFileSync(join(root, 'README.md'), 'utf8').includes('expected/features/README.md'));
+});
+
+test('compose on a separate tree says there is nothing to compose', async () => {
+  const { cmd, prompts } = fixture('separate');
+  const lines = [];
+  const write = process.stderr.write;
+  const out = process.stdout.write;
+  process.stderr.write = (chunk) => lines.push(String(chunk));
+  process.stdout.write = (chunk) => lines.push(String(chunk));
+  await cmd.compose({}).finally(() => {
+    process.stderr.write = write;
+    process.stdout.write = out;
+  });
+  assert.equal(prompts.length, 0);
+  assert.ok(lines.join('').includes('Separate view: nothing to compose.'));
+});
+
 function fixture(view, script = () => '') {
   const root = tmp();
   writeTree(root, view);
@@ -213,8 +279,8 @@ function fixture(view, script = () => '') {
 }
 
 /** One source page, already composed: the tree file holds its current hash. */
-function composedFixture(script) {
-  const { cmd, root, prompts } = fixture('combined', script);
+function composedFixture(script, view = 'combined') {
+  const { cmd, root, prompts } = fixture(view, script);
   page(root, 'actual/.sources/api/features/auth/login.md', SOURCE);
   composed(root, 'actual/features/auth/login.md');
   const hash = cmd.layout.hashes('actual', 'api')['actual/.sources/api/features/auth/login.md'];
