@@ -37,8 +37,12 @@ test('compose prompt carries the view layout and the map file', () => {
   assert.ok(text.includes('### <source>'));
   assert.ok(text.includes('.sources/'), 'forbids links into .sources');
   assert.ok(text.includes('## Sources'), 'says when a Sources section is written');
+  assert.ok(text.includes('- <source>:'), 'shows the Sources line shape');
+  assert.ok(text.includes("remove `api` from that behavior's tag"), 'removes the source from tags');
   const combined = Prompt.read('partials/view-combined');
   assert.ok(combined.includes('[api, web]'));
+  const composed = String(new Prompt('compose', { view: 'combined', side: 'expected', source: 'api', dir: 'd', added: '- a.md', changed: '- none', removed: '- none', features: 'f', map: '{}', mapFile: 'm', others: '- none', layout: combined }));
+  assert.ok(composed.includes('[api, web]'), 'combined partial renders through compose');
   const view = String(new Prompt('view', { catalogs: '- api: `x`' }));
   for (const word of ['combined', 'sections', 'separate']) assert.ok(view.includes(word));
 });

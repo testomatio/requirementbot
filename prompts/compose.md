@@ -22,17 +22,27 @@ Other sources, read-only. Read them to match the same feature:
 
 {{others}}
 
+All paths in this prompt are relative to the working directory, as given. Use them as they are.
+
 Rules:
 
 - Put each added page into the composed page for the same feature. If there is none, create one. The same feature from another source goes into the existing page, not a new one.
-- For a changed page, update the composed page it is in.
-- For a removed page, remove `{{source}}` from its composed page. Remove the page when no source is left.
+- For a changed page, update the composed page it is in. If the source no longer shows a behavior, remove `{{source}}` from that behavior's tag (`combined`) or its `### {{source}}` subsection (`sections`). Drop the behavior when no source is left in its tag.
+- In `sections`, remove the old `### {{source}}` content before you write the new one.
+- For a removed page, remove `{{source}}` the same way. Remove the page when no source is left.
 - Rewrite only the behaviors, tags and `## Sources` lines of `{{source}}`. Keep what other sources wrote as it is.
 - A behavior keeps what its source page wrote for it, such as an issue link.
-- Never link into `.sources/`. A link to a source feature page points at its composed page. Any other link into a source folder becomes plain text.
+- Never link into `.sources/`. A link to a source feature page points at its composed page. For any other link into a source folder, keep the link text and drop the target.
 - Every page has a `# Title`.
 - Every folder under `{{features}}` has a `README.md` that indexes its pages. Keep these in step.
-- On `expected`, end each page with `## Sources`: the issues and doc pages the feature came from, one line per source. On `actual`, write no `## Sources` section and no code paths.
+- On `expected`, every page, in `sections` too, ends with `## Sources` with at least one item. Write one line per source, `- <source>: links`, as in the example below.
+- On `actual`, write no `## Sources` section. Write no file paths or code locations in behaviors: they stay in the hidden catalog under `.sources/`.
+
+```markdown
+## Sources
+- jira-pay: [PAY-100](https://acme.atlassian.net/browse/PAY-100), [PAY-140](https://acme.atlassian.net/browse/PAY-140)
+- docs-user-guide: [Saved cards](https://docs.acme.io/checkout/saved-cards)
+```
 
 When done, write a JSON object to `{{mapFile}}`: `{ "<source page path>": "<composed page path>" }` for every source page you placed, added or changed. Use paths relative to the output folder, exactly as given in the lists above. Leave removed pages out.
 
