@@ -134,3 +134,50 @@ test('copied mismatches link composed pages, never .sources', () => {
   layout.copyMismatches('actual', 'api');
   assert.ok(!existsSync(join(root, 'actual/mismatches/api')));
 });
+
+test('check finds catalogs in .sources', () => {
+  const root = tmp();
+  mkdirSync(join(root, 'actual/.sources/api/features/.catalog'), { recursive: true });
+  mkdirSync(join(root, 'expected/.sources/github-web/features/.catalog'), { recursive: true });
+  assert.deepEqual(new Requirements(root, root).catalogs().map((c) => c.name).sort(), ['api', 'github-web']);
+});
+
+test('composed pages need source tags or known sections, and no .sources links', () => {
+  const root = tmp();
+  page(root, 'actual/features/README.md', '# Features\n');
+  page(root, 'actual/features/login.md', '# Login\n\n## Behaviors\n- Sign in ([PAY-1](https://x.io/PAY-1)) [api, web]\n- Lockout\n- Reset [see](../.sources/api/features/login.md) [api]\n');
+  page(root, 'actual/features/cart.md', '# Cart\n\n## Behaviors\n### api\n- Add item\n### ios\n- Swipe\n');
+  const problems = new Requirements(root, root).validate(join(root, 'actual/features'), 'composed', ['api', 'web']);
+  assert.ok(problems.some((p) => p.includes('login.md') && p.includes('"Lockout"') && p.includes('no source tag')));
+  assert.ok(!problems.some((p) => p.includes('"Sign in')), 'an issue link before the tag is fine');
+  assert.ok(problems.some((p) => p.includes('login.md') && p.includes('links into .sources')));
+  assert.ok(problems.some((p) => p.includes('cart.md') && p.includes('unknown source "ios"')));
+  assert.ok(!problems.some((p) => p.includes('"## Sources"')), 'actual pages need no Sources');
+});
+
+test('expected pages list their sources; actual pages must not', () => {
+  const root = tmp();
+  page(root, 'expected/features/README.md', '# Features\n');
+  page(root, 'expected/features/card.md', '# Card\n\n## Behaviors\n- Up to 10 cards [jira-pay]\n');
+  page(root, 'expected/features/limit.md', '# Limit\n\n## Behaviors\n- Limit [jira-pay]\n\n## Sources\n- jira-pay: [PAY-1](https://x.io/PAY-1)\n');
+  page(root, 'actual/features/README.md', '# Features\n');
+  page(root, 'actual/features/login.md', '# Login\n\n## Behaviors\n- Sign in [api]\n\n## Sources\n- api: `src/login.ts`\n');
+  const reqs = new Requirements(root, root);
+  const expected = reqs.validate(join(root, 'expected/features'), 'composed', ['jira-pay']);
+  assert.ok(expected.some((p) => p.includes('card.md') && p.includes('missing "## Sources"')));
+  assert.ok(!expected.some((p) => p.includes('limit.md')));
+  const actual = reqs.validate(join(root, 'actual/features'), 'composed', ['api']);
+  assert.ok(actual.some((p) => p.includes('login.md') && p.includes('"## Sources" is for expected pages only')));
+});
+
+test('index of a composed tree links features and source mismatches', () => {
+  const root = tmp();
+  page(root, 'actual/features/README.md', '# How it works\n');
+  page(root, 'expected/features/README.md', '# What was planned\n');
+  page(root, 'actual/mismatches/api/README.md', '# Mismatches\n');
+  new Requirements(root, root).writeIndex('combined');
+  const index = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.ok(index.includes('- [How it works](actual/features/README.md)'));
+  assert.ok(index.includes('- [What was planned](expected/features/README.md)'));
+  assert.ok(index.includes('- [api](actual/mismatches/api/README.md)'));
+});
