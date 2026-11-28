@@ -103,9 +103,10 @@ export class Requirements {
       const rel = relative(this.cwd, file);
       const inMismatches = rel.split(/[\\/]/).includes('mismatches');
       if (kind === 'product-mismatches' && !inMismatches) continue;
-      const doc = mdq(readFileSync(file, 'utf8'));
+      const text = readFileSync(file, 'utf8');
+      const doc = mdq(text);
       if (kind === 'composed') {
-        problems.push(...new ComposedPage(rel, doc, readFileSync(file, 'utf8'), basename(dirname(resolve(dir))), sources).problems());
+        problems.push(...new ComposedPage(rel, doc, text, basename(dirname(resolve(dir))), sources).problems());
         continue;
       }
       if (!doc.query('h1').exists()) problems.push(`${rel}: no "# Title" heading`);
@@ -185,11 +186,17 @@ class ComposedPage {
       problems.push(`${this.rel}: "## Behaviors" lists no behaviors`);
     }
     problems.push(...this.behaviors());
-    if (this.text.includes('.sources/')) problems.push(`${this.rel}: links into .sources`);
+    if (this.linkTargets().some((target) => target.split(/[\\/]/).includes(Layout.HIDDEN))) problems.push(`${this.rel}: links into .sources`);
     const hasSources = this.doc.section('Sources').exists();
     if (this.side === Requirements.EXPECTED && !hasSources) problems.push(`${this.rel}: missing "## Sources" section`);
     if (this.side === Requirements.ACTUAL && hasSources) problems.push(`${this.rel}: "## Sources" is for expected pages only`);
     return problems;
+  }
+
+  /** Targets of `[text](target)` links, outside inline code. */
+  linkTargets() {
+    const prose = this.text.split('`').filter((_, i) => i % 2 === 0).join(' ');
+    return prose.split('](').slice(1).map((part) => part.split(')')[0].trim().split(' ')[0].split('#')[0]);
   }
 
   behaviors() {

@@ -181,3 +181,22 @@ test('index of a composed tree links features and source mismatches', () => {
   assert.ok(index.includes('- [What was planned](expected/features/README.md)'));
   assert.ok(index.includes('- [api](actual/mismatches/api/README.md)'));
 });
+
+test('.sources in prose or code is fine; a link target with it is not, slash or not', () => {
+  const root = tmp();
+  page(root, 'actual/features/README.md', '# Features\n');
+  page(root, 'actual/features/prose.md', '# Prose\n\n## Behaviors\n- Hidden in `.sources/api` and .sources/ text [api]\n');
+  page(root, 'actual/features/bare.md', '# Bare\n\n## Behaviors\n- See [dir](../.sources) [api]\n');
+  const problems = new Requirements(root, root).validate(join(root, 'actual/features'), 'composed', ['api']);
+  assert.ok(!problems.some((p) => p.includes('prose.md')));
+  assert.ok(problems.some((p) => p.includes('bare.md') && p.includes('links into .sources')));
+});
+
+test('a tag naming an unknown source is reported', () => {
+  const root = tmp();
+  page(root, 'actual/features/README.md', '# Features\n');
+  page(root, 'actual/features/a.md', '# A\n\n## Behaviors\n- Thing [api, mobile]\n');
+  const problems = new Requirements(root, root).validate(join(root, 'actual/features'), 'composed', ['api']);
+  assert.ok(problems[0].includes('unknown source "mobile"'));
+  assert.equal(problems.length, 1);
+});
