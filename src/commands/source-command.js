@@ -41,6 +41,12 @@ export class SourceCommand extends AgentCommand {
     this.tree.store(view);
   }
 
+  /** `update` on a source with no folder yet builds it. */
+  modeFor(side, name) {
+    if (this.mode === 'update' && !existsSync(this.layout.sourceDir(side, name))) return 'build';
+    return this.mode;
+  }
+
   /** Run a skill prompt into the source folder, then compose. */
   async build(prompt, options, { side, name }) {
     await this.generate(prompt, options, { tree: this.layout.sourceDir(side, name) });

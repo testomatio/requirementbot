@@ -24,10 +24,18 @@ export class Connect extends Command {
     const source = Sources.parse(value, scope);
     const name = customName || source.defaultName;
     const info = await source.validate();
-    this.config.sources[name] = { kind: source.kind, target: source.target, scope: source.scope };
+    const entry = { kind: source.kind, target: source.target, scope: source.scope };
+    const previous = this.config.sources[name];
+    if (previous?.lastFetch && sameSource(previous, entry)) entry.lastFetch = previous.lastFetch;
+    this.config.sources[name] = entry;
     this.config.save();
     log(`Connected ${brand(name)} → ${info}`);
     if (Object.keys(source.scope).length) log(`Scope ${muted(JSON.stringify(source.scope))}`);
     log(`Next: requirementbot ${source.type === 'issues' ? 'generate:from-issues' : 'generate:from-docs'}`);
   }
+}
+
+/** Same kind, target and scope: a later fetch can go on from the last one. */
+function sameSource(a, b) {
+  return a.kind === b.kind && JSON.stringify(a.target) === JSON.stringify(b.target) && JSON.stringify(a.scope) === JSON.stringify(b.scope);
 }

@@ -8,14 +8,14 @@ export class GenerateFromCode extends SourceCommand {
   mode = 'build';
 
   static configure(cmd) {
-    return super.configure(cmd).argument('[path]', 'repository to read', '.');
+    return super.configure(cmd).argument('[path]', 'repository to read', '.').option('--name <name>', 'source name (default: the folder name)');
   }
 
   async buildSources(path, options) {
     const repo = resolve(this.cwd, path);
-    const name = basename(repo) || 'repo';
+    const name = options.name || basename(repo) || 'repo';
     const tree = this.layout.sourceDir('actual', name);
-    const prompt = new Prompt('from-code', { mode: this.mode, repo, output: this.rel(tree) });
+    const prompt = new Prompt('from-code', { mode: this.modeFor('actual', name), repo, output: this.rel(tree) });
     await this.build(prompt, options, { side: 'actual', name });
   }
 }

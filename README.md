@@ -23,6 +23,8 @@ npx requirementbot push github:testomatio/doc-map
 | `compose` | Composes the shared feature pages from the source folders, without running a skill. See [Views](#views). |
 | `check` | Compares code, issues and docs and records what disagrees, what is not implemented, and what is undocumented. Skill: `detect-product-mismatches`. |
 
+An `update:*` command builds a source that is not in the tree yet, so a scheduled job can always call `update`. `--name <name>` on `from-code` and on `from-docs <path>` names the source; the default is the folder's name.
+
 Everything is written to `requirements/` (change it with `-o <dir>`). A new tree uses the `auto` view: each source is built into a hidden folder and composed into shared pages in `<side>/features/`:
 
 ```
@@ -132,7 +134,7 @@ npx requirementbot connect notion:https://www.notion.so/acme/Product-docs-1f2e3d
 npx requirementbot sources
 ```
 
-Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done status category, whatever the query. Issues that built nothing are left out: GitHub "not planned" and "duplicate" when fetched; Jira resolutions such as Won't Do or Duplicate by the agent, since resolution names vary per instance. Each issue is saved with every comment, its linked issues (Jira issue links; GitHub `#123` mentions in the body and comments) and its sub-tasks; `--no-comments` leaves comments out. The scope (labels, state reason, JQL, limit) is stored in `.requirementbot/config.json`, so later runs never stop to ask. Issues are downloaded as markdown into `.requirementbot/cache/` before the agent starts. The agent reads files and makes no network calls of its own.
+Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done status category, whatever the query. Issues that built nothing are left out: GitHub "not planned" and "duplicate" when fetched; Jira resolutions such as Won't Do or Duplicate by the agent, since resolution names vary per instance. Each issue is saved with every comment, its linked issues (Jira issue links; GitHub `#123` mentions in the body and comments) and its sub-tasks; `--no-comments` leaves comments out. The scope (labels, state reason, JQL, limit) is stored in `.requirementbot/config.json`, so later runs never stop to ask. Connecting a source again with the same target and scope keeps its last fetch, so the next update still fetches only what changed. Issues are downloaded as markdown into `.requirementbot/cache/` before the agent starts. The agent reads files and makes no network calls of its own.
 
 | Source | Credentials |
 | --- | --- |

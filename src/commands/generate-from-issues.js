@@ -18,7 +18,8 @@ export class GenerateFromIssues extends SourceCommand {
     for (const [name, entry, source] of Sources.connected(this.config, 'issues', options.source)) {
       const tree = this.layout.sourceDir('expected', name);
       const dump = join(this.config.cacheDir, name);
-      const since = this.mode === 'update' ? entry.lastFetch : undefined;
+      const mode = this.modeFor('expected', name);
+      const since = mode === 'update' ? entry.lastFetch : undefined;
       if (!since) resetDir(dump);
       const startedAt = new Date().toISOString();
       log(`Fetching ${name} ${muted(String(source))}`);
@@ -28,7 +29,7 @@ export class GenerateFromIssues extends SourceCommand {
       this.config.save();
 
       const prompt = new Prompt('from-issues', {
-        mode: this.mode,
+        mode,
         name,
         kind: source.kind,
         dump: this.rel(dump),
