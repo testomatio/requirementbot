@@ -9,7 +9,7 @@ on:
 
 permissions:
   contents: read
-  id-token: write # npm trusted publishing and provenance
+  id-token: write # npm trusted publishing
 
 jobs:
   publish:
@@ -35,7 +35,7 @@ jobs:
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
 
       - name: Publish
-        run: npm publish --access public --provenance --tag ${{ github.event.release.prerelease && 'next' || 'latest' }}
+        run: npm publish --access public --tag ${{ github.event.release.prerelease && 'next' || 'latest' }}
         env:
           # Only needed if trusted publishing is not set up on npmjs.com
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
