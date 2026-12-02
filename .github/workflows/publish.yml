@@ -22,6 +22,8 @@ jobs:
           node-version: 24 # ships npm 11, needed for trusted publishing
           registry-url: https://registry.npmjs.org
 
+      - uses: oven-sh/setup-bun@v2 # bunosh runs on bun
+
       - run: npm ci
 
       - name: Lint and test
