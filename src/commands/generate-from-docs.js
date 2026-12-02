@@ -3,28 +3,28 @@ import { Prompt } from '../agent/prompt.js';
 import { log, muted } from '../branding.js';
 import { resetDir, slugify } from '../files.js';
 import { Sources } from '../sources/index.js';
-import { AgentCommand } from './agent-command.js';
+import { SourceCommand } from './source-command.js';
 
-export class GenerateFromDocs extends AgentCommand {
+export class GenerateFromDocs extends SourceCommand {
   static command = 'generate:from-docs';
   static description = 'build requirements from user documentation';
   mode = 'build';
 
   static configure(cmd) {
-    return super.configure(cmd).argument('[path]', 'local docs folder; connected Confluence/Notion sources when omitted');
+    return super.configure(cmd).argument('[path]', 'local docs folder; connected Confluence/Notion sources when omitted').option('--name <name>', 'source name for a local folder (default: the folder name)');
   }
 
-  async run(path, options) {
-    for (const { name, docs } of await this.docs(path)) {
-      const tree = this.requirements.expectedDir(name);
-      const prompt = new Prompt('from-docs', { mode: this.mode, name, docs: this.rel(docs), output: this.rel(tree) });
-      await this.generate(prompt, options, { tree });
+  async buildSources(path, options) {
+    for (const { name, docs } of await this.docs(path, options.name)) {
+      const tree = this.layout.sourceDir('expected', name);
+      const prompt = new Prompt('from-docs', { mode: this.modeFor('expected', name), name, docs: this.rel(docs), output: this.rel(tree) });
+      await this.build(prompt, options, { side: 'expected', name });
     }
   }
 
   /** A local folder, or every connected docs source downloaded into the cache. */
-  async docs(path) {
-    if (path) return [{ name: slugify(basename(resolve(this.cwd, path))), docs: resolve(this.cwd, path) }];
+  async docs(path, name) {
+    if (path) return [{ name: name || slugify(basename(resolve(this.cwd, path))), docs: resolve(this.cwd, path) }];
     const docs = [];
     for (const [name, , source] of Sources.connected(this.config, 'docs')) {
       const dir = join(this.config.cacheDir, name);

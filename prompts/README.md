@@ -13,6 +13,9 @@ Every prompt the agent receives is a markdown file here. Edit them freely.
 | `from-code.md` | `generate:from-code`, `update:from-code` |
 | `from-issues.md` | `generate:from-issues`, `update:from-issues` (once per source) |
 | `from-docs.md` | `generate:from-docs`, `update:from-docs` (once per source) |
+| `compose.md` | after a skill run, when the view is not `separate`: merges the source's pages into the shared pages |
+| `view.md` | when the view is `auto` and a side has two sources: picks the view |
 | `check.md` | `check` |
 | `report.md` | `report` |
 | `fix.md` | after a generate run, when pages miss required sections |
+| `partials/view-combined.md`, `partials/view-sections.md` | page shape in `compose.md` |

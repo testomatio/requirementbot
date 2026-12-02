@@ -1,4 +1,5 @@
 import { Check } from './check.js';
+import { Compose } from './compose.js';
 import { Connect } from './connect.js';
 import { Disconnect } from './disconnect.js';
 import { GenerateFromCode } from './generate-from-code.js';
@@ -25,6 +26,7 @@ export const commands = [
   UpdateFromIssues,
   GenerateFromDocs,
   UpdateFromDocs,
+  Compose,
   Check,
   Report,
   Query,

@@ -29,3 +29,21 @@ test('every prompt file renders with its documented values', () => {
     assert.doesNotThrow(() => String(new Prompt(name, values)), name);
   }
 });
+
+test('compose prompt carries the view layout and the map file', () => {
+  const layout = Prompt.read('partials/view-sections');
+  const text = String(new Prompt('compose', { view: 'sections', side: 'actual', source: 'api', dir: 'r/actual/.sources/api', added: '- a.md', changed: '- none', removed: '- none', features: 'r/actual/features', map: '{}', mapFile: 'r/actual/.compose.json', others: '- web: `r/actual/.sources/web`', layout }));
+  assert.ok(text.includes('r/actual/.compose.json'));
+  assert.ok(text.includes('### <source>'));
+  assert.ok(text.includes('.sources/'), 'forbids links into .sources');
+  assert.ok(text.includes('## Sources'), 'says when a Sources section is written');
+  assert.ok(!text.includes('relative to the output folder'), 'one path base');
+  assert.ok(text.includes('- <source>:'), 'shows the Sources line shape');
+  assert.ok(text.includes("remove `api` from that behavior's tag"), 'removes the source from tags');
+  const combined = Prompt.read('partials/view-combined');
+  assert.ok(combined.includes('[api, web]'));
+  const composed = String(new Prompt('compose', { view: 'combined', side: 'expected', source: 'api', dir: 'd', added: '- a.md', changed: '- none', removed: '- none', features: 'f', map: '{}', mapFile: 'm', others: '- none', layout: combined }));
+  assert.ok(composed.includes('[api, web]'), 'combined partial renders through compose');
+  const view = String(new Prompt('view', { catalogs: '- api: `x`' }));
+  for (const word of ['combined', 'sections', 'separate']) assert.ok(view.includes(word));
+});

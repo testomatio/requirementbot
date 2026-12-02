@@ -1,5 +1,7 @@
 # Requirements folder structure
 
+The tree below is the `separate` view: a folder per source. For `combined` and `sections` see [Composed layout](#composed-layout).
+
 ```
 requirements/
   README.md                        index
@@ -30,7 +32,7 @@ requirements/
   mismatches/                      mismatches between sources
 ```
 
-# EXAMPLES
+## EXAMPLES
 ```
     jira-abc-123/                     e.g. `jira-abc-123`
       README.md 
@@ -69,3 +71,47 @@ requirements/
           {page-3}.md
       mismatches/
 ```
+
+## Composed layout
+
+`combined` and `sections` put each feature on one page. The skill writes each source into a hidden folder, and requirementbot composes the shared pages from it.
+
+```
+requirements/
+  .requirementbot.json             view and page map (hidden, not pushed to Confluence, Notion, Testomat.io)
+  README.md                        index
+
+  actual/
+    .sources/                      skill output, one folder per source, as in the separate layout
+      {source-name}/
+        README.md                  summary, baseline commit
+        features/
+          .catalog/
+        mismatches/
+    features/                      composed pages, one per feature
+      README.md
+      {area}/
+        README.md
+        {feature}.md
+    mismatches/
+      {source-name}/               copy of the source's mismatches
+
+  expected/
+    .sources/
+      {source-name}/
+        README.md
+        features/
+        .source/
+        mismatches/
+    features/                      composed pages, end with `## Sources`
+    mismatches/
+      {source-name}/
+
+  mismatches/                      mismatches between sources
+```
+
+- `.requirementbot.json` holds the `view` (`combined`, `sections`, `separate` or `auto` while undecided) and `pages`: each source page, the composed page it went into, and its hash.
+- `features` and `mismatches` cannot be source names.
+- In `separate` there is no `.sources/` and no composed `features/`: sources are in `actual/{source-name}/` and `expected/{source-name}/`.
+- Composed pages never link into `.sources/`.
+- `query`, `report` and `check` skip hidden folders, except that `check` reads the catalogs in `.sources/`.
