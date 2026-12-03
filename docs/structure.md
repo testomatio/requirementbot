@@ -32,10 +32,11 @@ requirements/
   mismatches/                      mismatches between sources
 ```
 
-## EXAMPLES
+## Examples
+
 ```
-    jira-abc-123/                     e.g. `jira-abc-123`
-      README.md 
+    jira-abc-123/
+      README.md
       features/
         auth/
           {feature}.md

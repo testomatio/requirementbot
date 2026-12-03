@@ -152,7 +152,7 @@ export class Agent {
     const loader = new DefaultResourceLoader({
       cwd,
       agentDir: this.dir,
-      additionalSkillPaths: [SKILLS_DIR],
+      additionalSkillPaths: [Config.skillsDir()],
       additionalExtensionPaths: [Agent.packageRoot('pi-subagents')],
       extensionFactories,
       skillsOverride: ({ skills, diagnostics }) => ({ skills: skills.filter((skill) => this.isOwnSkill(skill)), diagnostics }),

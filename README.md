@@ -1,14 +1,25 @@
 # requirementbot
 
-AI requirements generator by [Testomat.io](https://testomat.io). It reads your code, issues and documentation and writes product requirements as markdown: one page per feature, with its behaviors and the mismatches between sources. Then it pushes them to Git, GitHub, Confluence or Notion.
+AI requirements generator by [Testomat.io](https://testomat.io). It reads your code, issues and documentation and writes product requirements as markdown: one page per feature, with its behaviors, and the mismatches between what was planned and what was built. Then it publishes them to Git, GitHub, Confluence, Notion or Testomat.io.
 
-requirementbot runs non-interactively, so it fits CI. It is built on the [pi coding agent](https://pi.dev) and bundles the Testomat.io [requirements skills](https://github.com/testomatio/skills/tree/master/plugins/requirements).
+![How requirementbot works: read code, issues and docs; analyze them with an AI agent and QA skills; write feature pages and mismatches; publish to Git, Confluence, Notion and Testomat.io](docs/how-it-works.png)
+
+Requirements drift. Code changes faster than tickets and wikis, and nobody compares the three. requirementbot keeps two views of the product side by side:
+
+- **actual**: how it works now, read from the code;
+- **expected**: what was meant to be built, read from closed issues and docs;
+
+and records where they disagree. Feature pages are plain markdown, so they diff in Git, render on GitHub and are readable by people and agents alike.
+
+requirementbot runs non-interactively, so it fits CI and scheduled jobs. It is built on the [pi coding agent](https://pi.dev) and ships the Testomat.io [requirements skills](https://github.com/testomatio/skills/tree/master/plugins/requirements).
+
+## Quick start
 
 ```bash
 export ANTHROPIC_API_KEY=...        # or OPENAI_API_KEY, OPENROUTER_API_KEY, ...
 
 npx requirementbot generate:from-code .
-npx requirementbot push github:testomatio/doc-map
+npx requirementbot push github:myorg/requirements
 ```
 
 ## Generate requirements
@@ -20,6 +31,7 @@ npx requirementbot push github:testomatio/doc-map
 | `generate:from-issues` | Fetches issues from connected trackers and builds feature pages and mismatches inside the source from them. Skill: `requirements-from-expected`. |
 | `update:from-issues` | Fetches only issues changed since the last run and updates the pages. |
 | `generate:from-docs [path]` | Builds feature pages from a docs folder, or from connected Confluence/Notion spaces. Skill: `requirements-from-expected`. |
+| `update:from-docs [path]` | Updates the pages from docs that changed since the last run. |
 | `compose` | Composes the shared feature pages from the source folders, without running a skill. See [Views](#views). |
 | `check` | Compares code, issues and docs and records what disagrees, what is not implemented, and what is undocumented. Skill: `detect-product-mismatches`. |
 
@@ -70,7 +82,7 @@ Agent options for every generating command:
 
 ## Views
 
-A product often has several sources: a backend and its clients, issues and docs. With a folder per source, one feature can sit on three pages. A view puts a feature on one page. New trees default to `auto` and compose into `<side>/features/`. Trees made before views stay `separate`.
+A product often has several sources: a backend and its web and mobile clients, issues and docs. With a folder per source, Login lives on three pages that nobody compares. A view puts a feature on one page, and each source adds its part to it. New trees default to `auto` and compose into `<side>/features/`. Trees made before views stay `separate`.
 
 | View | Feature pages | Fits |
 | --- | --- | --- |
@@ -81,7 +93,25 @@ A product often has several sources: a backend and its clients, issues and docs.
 
 The view is stored in `requirements/.requirementbot.json` and used by every later run. `auto` composes a single source as `combined`. When either side first has two sources, the AI picks the view once, and the choice is stored. `actual` and `expected` always use the same view.
 
-In `combined` and `sections`, the skill writes each source into a hidden folder. requirementbot then composes the shared pages from it:
+A `combined` page:
+
+```markdown
+# Login
+Auth › Login
+
+Signing in with email and password.
+
+## Behaviors
+- Email and password sign-in [api, web]
+- Account locks after 5 failed tries [api]
+- "Remember me" keeps the session for 30 days [web]
+```
+
+**Build per source, then compose.** The skills run unchanged, each source into its own hidden folder, and a separate compose step merges the changed pages into the shared ones. Skills, their updates and `check` keep working on folders they understand; switching views only composes again; a run touches only the pages its source changed. Each source page's hash is stored in `.requirementbot.json`, so a failed or interrupted compose is picked up by the next run.
+
+**A view never changes by accident.** It is stored in the tree, a different `--view` is refused, and an existing tree is never reshuffled without `--rebuild`.
+
+In `combined` and `sections`, the layout is:
 
 ```
 requirements/
@@ -148,8 +178,8 @@ Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done 
 ## Push and pull
 
 ```bash
-npx requirementbot push git:git@github.com:testomatio/doc-map.git#main
-npx requirementbot push github:git@github.com:testomatio/doc-map.git
+npx requirementbot push git:git@github.com:myorg/requirements.git#main
+npx requirementbot push github:git@github.com:myorg/requirements.git
 npx requirementbot push confluence:DOCS/123456
 npx requirementbot push notion:1f2e3d4c5b6a79881726354453627180
 npx requirementbot push testomatio:my-project            # expected requirements
@@ -187,9 +217,9 @@ expected/
       invite.md              →  requirement "workspace-users"
 ```
 
-The folder's `README.md` comes first, then its other pages, each preceded by a `<!-- requirementbot: <path> -->` comment. Pull uses these comments to write the pages back where they were; it never deletes local files, so `.source/` and `.catalog/` stay. Requirements written in Testomat.io without these comments are pulled into `expected/testomatio/`.
+The folder's `README.md` comes first, then its other pages, each preceded by a `<!-- requirementbot: <path> -->` comment. Pull uses these comments to write the pages back where they were; it never deletes local files, so hidden folders such as `.sources/` and `.catalog/` stay. Requirements written in Testomat.io without these comments are pulled into `expected/testomatio/`.
 
-- Hidden folders (`.source`, `.catalog`) and folders with only a `README.md` are skipped. `mismatches/` folders are pushed like any other.
+- Hidden folders (`.sources`, `.source`, `.catalog`) and folders with only a `README.md` are skipped. `mismatches/` folders are pushed like any other.
 - Testomat.io needs at least 500 characters per text requirement; shorter folders are skipped with a warning.
 - A requirement keeps the title it was created with. Push finds it again by the id remembered in `.requirementbot/testomatio-pages.json`, or by title. Unchanged folders are not sent again. Push never deletes requirements.
 - A `--rebuild` between `separate` and a composed view changes the folders. It creates new requirements and leaves the old ones in Testomat.io.
@@ -246,7 +276,9 @@ Large repositories are split by area, and each area goes to a child agent ([pi-s
 
 ## Skills
 
-`npx requirementbot skills` lists the bundled skills. They are copied from [testomatio/skills](https://github.com/testomatio/skills/tree/master/plugins/requirements); see `skills/SOURCE.md` for the commit. Project skills in `.agents/skills/` or `.pi/skills/` are loaded too.
+The agent's know-how lives in the Testomat.io [requirements skills](https://github.com/testomatio/skills/tree/master/plugins/requirements), maintained in their own repository. The npm package ships them; `npx requirementbot skills` lists them, and `skills/SOURCE.md` in the package names the commit.
+
+Skills in your project's `.agents/skills/` or `.pi/skills/` are loaded too, so you can add your own. Your global pi skills are not.
 
 ## Prompts
 
@@ -254,13 +286,24 @@ Every prompt the agent receives is a markdown file in [`prompts/`](prompts/READM
 
 ## Development
 
+```bash
+git clone https://github.com/testomatio/requirementbot.git
+cd requirementbot
+npm install
+npx bunosh skills:fetch       # skills are not kept in git
+node bin/requirementbot.js --help
+```
+
+`skills/` is git-ignored. `skills:fetch` downloads the skills at the commit pinned in `SKILLS_REF` in the [Bunoshfile](Bunoshfile.js); `bunosh test` and `bunosh release:publish` fetch them when needed.
+
 Code layout:
 
 ```
 src/commands/      one class per CLI command (Command, AgentCommand base classes)
 src/agent/         Agent (pi session + run loop), Prompt (prompts/*.md loader), Auth (pi login and credentials)
 src/sources/       Source base class: GitHubSource, JiraSource, ConfluenceSource, NotionSource
-src/transports/    Transport base class: GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport
+src/transports/    Transport base class: GitTransport, GitHubTransport, ConfluenceTransport, NotionTransport, TestomatioTransport
+prompts/           every prompt the agent receives, as markdown
 src/requirements.js  the output folder: mdq queries, structure checks, index
 ```
 
@@ -271,9 +314,14 @@ Tasks live in the [Bunoshfile](Bunoshfile.js):
 ```bash
 npx bunosh test               # unit tests
 npx bunosh lint               # syntax check
-npx bunosh skills:update      # refresh bundled skills from testomatio/skills
+npx bunosh skills:fetch       # download the pinned skills
+npx bunosh skills:update      # move the pin to the newest testomatio/skills and fetch
 npx bunosh release:publish --dry-run
 ```
+
+A GitHub release publishes the package to npm ([publish.yml](.github/workflows/publish.yml)).
+
+Issues and pull requests are welcome. Changes to the skills themselves go to [testomatio/skills](https://github.com/testomatio/skills).
 
 ## License
 

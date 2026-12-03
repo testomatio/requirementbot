@@ -14,6 +14,12 @@ export class Config {
   static DIR_NAME = '.requirementbot';
   static DEFAULT_OUTPUT = 'requirements';
 
+  /** The skills folder; a git checkout has none until `npx bunosh skills:fetch` runs. */
+  static skillsDir() {
+    if (!existsSync(SKILLS_DIR)) throw new Error(`Skills are missing in ${SKILLS_DIR}. In a git checkout, run "npx bunosh skills:fetch".`);
+    return SKILLS_DIR;
+  }
+
   /** Agent home shared by all projects: auth, models, user MCP servers. */
   static homeDir() {
     return process.env.REQUIREMENTBOT_HOME ? resolve(process.env.REQUIREMENTBOT_HOME) : join(homedir(), '.requirementbot');

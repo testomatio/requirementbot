@@ -26,6 +26,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Fetch skills
+        run: npx bunosh skills:fetch
+
       - name: Lint and test
         run: |
           npx bunosh lint

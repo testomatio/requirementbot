@@ -4,7 +4,7 @@ import { commands } from './commands/index.js';
 
 export async function main(argv) {
   const program = new Program('requirementbot')
-    .description(`${banner()}\n\nGenerate requirements as markdown from code, issues and docs, and sync them to Git, GitHub, Confluence and Notion.`)
+    .description(`${banner()}\n\nGenerate requirements as markdown from code, issues and docs, and sync them to Git, GitHub, Confluence, Notion and Testomat.io.`)
     .version(VERSION, '-V, --version')
     .option('-o, --output <dir>', 'requirements folder (default: "requirements" or config)')
     .showHelpAfterError();
