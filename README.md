@@ -15,9 +15,30 @@ requirementbot runs non-interactively, so it fits CI and scheduled jobs. It is b
 
 ## Quick start
 
-```bash
-export ANTHROPIC_API_KEY=...        # or OPENAI_API_KEY, OPENROUTER_API_KEY, ...
+### Install with Claude Code or Codex
 
+The easiest way to set requirementbot up is to let your coding agent do it. Open Claude Code or Codex in your project and ask:
+
+```
+Set up requirementbot (https://github.com/testomatio/requirementbot) for this project:
+read its README, sign me in, connect our issue tracker and docs,
+generate requirements from the code and push them where our team reads docs.
+```
+
+### Install by hand
+
+Sign in with a subscription you already have:
+
+```bash
+npx requirementbot login claude      # Claude Pro/Max
+npx requirementbot login codex       # ChatGPT Plus/Pro
+```
+
+Or set an API key instead, as in CI: `export ANTHROPIC_API_KEY=...` (or `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, ...). See [Model credentials](#model-credentials).
+
+Then build the requirements and publish them:
+
+```bash
 npx requirementbot generate:from-code .
 npx requirementbot push github:myorg/requirements
 ```
