@@ -138,7 +138,7 @@ export class Agent {
       thinkingLevel: thinking,
       modelRuntime,
       resourceLoader,
-      settingsManager: SettingsManager.inMemory({ compaction: { enabled: true }, retry: { enabled: true, maxRetries: 3 } }),
+      settingsManager: SettingsManager.inMemory({ defaultTools: ['+codemode'], compaction: { enabled: true }, retry: { enabled: true, maxRetries: 3 } }),
       sessionManager: persist ? SessionManager.create(cwd, join(cwd, Config.DIR_NAME, 'sessions')) : SessionManager.inMemory(cwd),
     });
     await session.bindExtensions({});
