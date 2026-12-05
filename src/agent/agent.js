@@ -14,6 +14,7 @@ import chalk from 'chalk';
 import { brand, log, muted, warn } from '../branding.js';
 import { Config, PROMPTS_DIR, SKILLS_DIR } from '../config.js';
 import { Auth } from './auth.js';
+import { Langfuse } from './langfuse.js';
 import { Prompt } from './prompt.js';
 
 /**
@@ -157,6 +158,8 @@ export class Agent {
     const { cwd, mcp = true } = this.options;
     const extensionFactories = [createCodemodeExtension(), createToolSearchExtension()];
     if (mcp) extensionFactories.push(createMcpExtension({ loadConfig: () => this.mcpServers() }));
+    const tracing = Langfuse.extension();
+    if (tracing) extensionFactories.push(tracing);
     const loader = new DefaultResourceLoader({
       cwd,
       agentDir: this.dir,
