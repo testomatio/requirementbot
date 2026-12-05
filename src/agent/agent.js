@@ -14,7 +14,6 @@ import chalk from 'chalk';
 import { brand, log, muted, warn } from '../branding.js';
 import { Config, PROMPTS_DIR, SKILLS_DIR } from '../config.js';
 import { Auth } from './auth.js';
-import { Langfuse } from './langfuse.js';
 import { Prompt } from './prompt.js';
 
 /**
@@ -150,13 +149,11 @@ export class Agent {
     const { cwd, mcp = true } = this.options;
     const extensionFactories = [createCodemodeExtension(), createToolSearchExtension()];
     if (mcp) extensionFactories.push(createMcpExtension({ loadConfig: () => this.mcpServers() }));
-    const tracing = Langfuse.extension();
-    if (tracing) extensionFactories.push(tracing);
     const loader = new DefaultResourceLoader({
       cwd,
       agentDir: this.dir,
       additionalSkillPaths: [Config.skillsDir()],
-      additionalExtensionPaths: [Agent.packageRoot('pi-subagents')],
+      additionalExtensionPaths: Agent.extensionPaths(),
       extensionFactories,
       skillsOverride: ({ skills, diagnostics }) => ({ skills: skills.filter((skill) => this.isOwnSkill(skill)), diagnostics }),
       systemPromptOverride: (base) => base?.replace('operating inside pi, a coding agent harness', 'operating as requirementbot, a requirements agent by Testomat.io'),
@@ -238,8 +235,21 @@ export class Agent {
     if (!parts.includes(binDir)) process.env.PATH = [binDir, ...parts].join(':');
   }
 
+  /** pi-subagents, and Langfuse's tracing extension when LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are set. */
+  static extensionPaths(env = process.env) {
+    const paths = [Agent.packageRoot('pi-subagents')];
+    if (env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY) paths.push(Agent.packageRoot('@langfuse/pi-observability-plugin'));
+    return paths;
+  }
+
   static packageRoot(name) {
-    let dir = dirname(fileURLToPath(import.meta.resolve(name)));
+    let entry;
+    try {
+      entry = import.meta.resolve(name);
+    } catch {
+      entry = import.meta.resolve(`${name}/package.json`);
+    }
+    let dir = dirname(fileURLToPath(entry));
     while (!existsSync(join(dir, 'package.json')) || JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).name !== name) {
       const parent = dirname(dir);
       if (parent === dir) throw new Error(`Cannot find package ${name}`);

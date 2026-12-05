@@ -288,15 +288,13 @@ Large repositories are split by area, and each area goes to a child agent ([pi-s
 
 ## Tracing
 
-Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` and every agent prompt is sent to [Langfuse](https://langfuse.com) as a trace. `LANGFUSE_BASE_URL` points at a self-hosted instance; without it traces go to Langfuse Cloud.
+Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` and every agent prompt is sent to [Langfuse](https://langfuse.com) as a trace, through Langfuse's [pi extension](https://github.com/langfuse/pi-observability-plugin). `LANGFUSE_BASE_URL` points at another region or a self-hosted instance; without it traces go to Langfuse Cloud (EU).
 
 ```bash
 LANGFUSE_PUBLIC_KEY=pk-lf-xxx LANGFUSE_SECRET_KEY=sk-lf-xxx npx requirementbot generate:from-issues
 ```
 
-Each trace has the prompt at the root, a generation for every model call with its tokens and cost, and an observation for every tool call with its arguments and result. Failed model calls and tools are marked as errors. Subagents show up as the `subagent` tool call with its task and answer, not as calls of their own.
-
-Prompts of one command share a session. Set `LANGFUSE_SESSION_ID` to put several commands, such as a generate followed by a compose, into one session.
+Each trace has the turn at the root, a generation for every model call with its tokens and cost, and an observation for every tool call with its arguments and result. Langfuse keys and other secrets in tool output are redacted. `LANGFUSE_TRACING_ENVIRONMENT`, `LANGFUSE_RELEASE` and `LANGFUSE_USER_ID` label the traces; see the extension's README for the rest.
 
 ## Configuration
 

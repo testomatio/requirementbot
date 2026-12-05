@@ -72,3 +72,10 @@ test('a model named with -m is never swapped, and other errors are not retried',
   await assert.rejects(broken.run('hi'), /disk full/);
   assert.deepEqual(broken.seen, [0]);
 });
+
+test('Langfuse tracing loads only when both keys are set', () => {
+  const names = (env) => Agent.extensionPaths(env).map((path) => path.split('node_modules/').pop());
+  assert.deepEqual(names({}), ['pi-subagents']);
+  assert.deepEqual(names({ LANGFUSE_PUBLIC_KEY: 'pk' }), ['pi-subagents']);
+  assert.deepEqual(names({ LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' }), ['pi-subagents', '@langfuse/pi-observability-plugin']);
+});

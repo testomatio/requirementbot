@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^1.4.0",
+    "@langfuse/pi-observability-plugin": "^0.1.2",
     "@notionhq/client": "^5.28.0",
     "@tryfabric/martian": "^1.2.4",
     "chalk": "^6.0.1",
