@@ -96,6 +96,7 @@ Agent options for every generating command:
 | `--view <view>` | `combined`, `sections`, `separate` or `auto`. Default: `auto`. See [Views](#views). |
 | `--rebuild` | Switch to `--view`: move source folders and compose every source again. Runs no skill and fetches nothing. |
 | `-m, --model <provider/id>` | Model, e.g. `anthropic/claude-sonnet-5-5`. Default: the newest Claude Sonnet you have a key for. `requirementbot models` lists them. Also `REQUIREMENTBOT_MODEL` or `"model"` in config. |
+| `--prompt <text>` | Extra instructions for the agent in every task, e.g. `--prompt "Use only feature issues."`. Also `REQUIREMENTBOT_PROMPT`. |
 | `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`. |
 | `--no-mcp` | Do not connect MCP servers. |
 | `--session` | Keep the agent transcript in `.requirementbot/sessions/`. |
