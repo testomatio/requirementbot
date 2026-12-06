@@ -79,3 +79,15 @@ test('Langfuse tracing loads only when both keys are set', () => {
   assert.deepEqual(names({ LANGFUSE_PUBLIC_KEY: 'pk' }), ['pi-subagents']);
   assert.deepEqual(names({ LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' }), ['pi-subagents', '@langfuse/pi-observability-plugin']);
 });
+
+test('--prompt or REQUIREMENTBOT_PROMPT joins the system prompt', () => {
+  delete process.env.REQUIREMENTBOT_PROMPT;
+  assert.equal(Agent.systemPrompts().length, 1);
+  assert.ok(Agent.systemPrompts('Use only feature issues.')[1].endsWith('Use only feature issues.'));
+  process.env.REQUIREMENTBOT_PROMPT = '  Skip bugs.  ';
+  const fromEnv = Agent.systemPrompts();
+  const fromOption = Agent.systemPrompts('Use only feature issues.');
+  delete process.env.REQUIREMENTBOT_PROMPT;
+  assert.ok(fromEnv[1].endsWith('Skip bugs.'));
+  assert.ok(fromOption[1].endsWith('Use only feature issues.'));
+});

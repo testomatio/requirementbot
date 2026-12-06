@@ -10,6 +10,7 @@ export class AgentCommand extends Command {
   static configure(cmd) {
     return cmd
       .option('-m, --model <provider/id>', 'model to use, e.g. anthropic/claude-sonnet-5-5')
+      .option('--prompt <text>', 'extra instructions for the agent (also REQUIREMENTBOT_PROMPT)')
       .option('--thinking <level>', 'thinking level: off, minimal, low, medium, high')
       .option('--no-mcp', 'do not connect MCP servers')
       .option('--session', 'keep the agent session in .requirementbot/sessions')
@@ -21,6 +22,7 @@ export class AgentCommand extends Command {
     return new Agent({
       cwd: this.cwd,
       model: options.model || this.config.model,
+      prompt: options.prompt,
       thinking: options.thinking,
       mcp: options.mcp,
       session: options.session,
