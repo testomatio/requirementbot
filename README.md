@@ -287,6 +287,16 @@ The agent can use MCP tools through pi's native MCP support. Add servers in the 
 
 Large repositories are split by area, and each area goes to a child agent ([pi-subagents](https://github.com/nicobailon/pi-subagents)) running in parallel.
 
+## Tracing
+
+Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` and every agent prompt is sent to [Langfuse](https://langfuse.com) as a trace, through Langfuse's [pi extension](https://github.com/langfuse/pi-observability-plugin). `LANGFUSE_BASE_URL` points at another region or a self-hosted instance; without it traces go to Langfuse Cloud (EU).
+
+```bash
+LANGFUSE_PUBLIC_KEY=pk-lf-xxx LANGFUSE_SECRET_KEY=sk-lf-xxx npx requirementbot generate:from-issues
+```
+
+Each trace has the turn at the root, a generation for every model call with its tokens and cost, and an observation for every tool call with its arguments and result. Langfuse keys and other secrets in tool output are redacted. `LANGFUSE_TRACING_ENVIRONMENT`, `LANGFUSE_RELEASE` and `LANGFUSE_USER_ID` label the traces; see the extension's README for the rest.
+
 ## Configuration
 
 | Path | |
