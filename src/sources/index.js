@@ -1,10 +1,11 @@
 import { GitHubSource } from './github.js';
 import { JiraSource } from './jira.js';
 import { ConfluenceSource, NotionSource } from './pages.js';
+import { WebsiteSource } from './website.js';
 
 /** All sources by kind. */
 export class Sources {
-  static all = [GitHubSource, JiraSource, ConfluenceSource, NotionSource];
+  static all = [GitHubSource, JiraSource, ConfluenceSource, NotionSource, WebsiteSource];
 
   static get usage() {
     return Sources.all.map((s) => s.usage).join(' · ');

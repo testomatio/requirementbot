@@ -10,7 +10,7 @@ test('prompt fills values and partials and drops comments', () => {
   assert.ok(!text.includes('{{'));
   assert.ok(text.includes(`${SKILLS_DIR}/requirements-from-code/SKILL.md`));
   for (const name of ['from-issues', 'from-docs']) {
-    const prompt = String(new Prompt(name, { mode: 'build', name: 'x', kind: 'jira', dump: 'd', docs: 'd', scope: '{}', output: 'requirements/expected/x' }));
+    const prompt = String(new Prompt(name, { mode: 'build', name: 'x', kind: 'jira', dump: 'd', docs: 'd', note: '', scope: '{}', output: 'requirements/expected/x' }));
     assert.ok(prompt.includes(`${SKILLS_DIR}/requirements-from-expected/SKILL.md`), name);
     assert.ok(!prompt.includes('requirements-from-code'), name);
   }

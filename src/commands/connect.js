@@ -14,7 +14,11 @@ export class Connect extends Command {
       .option('--state-reason <reason>', 'GitHub: only closed issues with this reason, e.g. completed')
       .option('--jql <jql>', 'Jira: JQL query (default: project issues); always narrowed to resolved issues')
       .option('--limit <n>', 'maximum issues to fetch', Number)
-      .option('--no-comments', 'leave issue comments out');
+      .option('--no-comments', 'leave issue comments out')
+      .option('--depth <n>', 'website: link hops to follow from the start page (default 3)', Number)
+      .option('--max-pages <n>', 'website: maximum pages to download (default 500)', Number)
+      .option('--include <prefix>', 'website: only follow URLs that start with this (default: the start URL\'s folder)')
+      .option('--exclude <text>', 'website: skip URLs that contain this, e.g. /changelog/ or ?page=; repeatable', (value, previous = []) => [...previous, value]);
   }
 
   async run(value, options) {

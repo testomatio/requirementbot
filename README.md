@@ -51,7 +51,7 @@ npx requirementbot push github:myorg/requirements
 | `update:from-code [path]` | Updates only what changed since the baseline commit recorded in the requirements. |
 | `generate:from-issues` | Fetches issues from connected trackers and builds feature pages and mismatches inside the source from them. Skill: `requirements-from-expected`. |
 | `update:from-issues` | Fetches only issues changed since the last run and updates the pages. |
-| `generate:from-docs [path]` | Builds feature pages from a docs folder, or from connected Confluence/Notion spaces. Skill: `requirements-from-expected`. |
+| `generate:from-docs [path]` | Builds feature pages from a docs folder, a docs website URL, or connected Confluence/Notion/website sources. Skill: `requirements-from-expected`. |
 | `update:from-docs [path]` | Updates the pages from docs that changed since the last run. |
 | `compose` | Composes the shared feature pages from the source folders, without running a skill. See [Views](#views). |
 | `check` | Compares code, issues and docs and records what disagrees, what is not implemented, and what is undocumented. Skill: `detect-product-mismatches`. |
@@ -182,6 +182,8 @@ npx requirementbot connect github:https://github.com/myorg/mycode --state-reason
 npx requirementbot connect jira:https://acme.atlassian.net/PROJ --jql 'project = PROJ AND component = Payments'
 npx requirementbot connect confluence:DOCS/123456
 npx requirementbot connect notion:https://www.notion.so/acme/Product-docs-1f2e3d4c5b6a79881726354453627180
+npx requirementbot connect website:https://docs.acme.com/guide/   # follows links under /guide/ only
+npx requirementbot connect website:https://docs.acme.com/ --exclude /changelog/ --exclude '?page='
 npx requirementbot sources
 ```
 
@@ -194,6 +196,7 @@ Only resolved issues are fetched: closed GitHub issues, Jira issues in the Done 
 | Jira Server / Data Center | `JIRA_TOKEN` (personal access token) |
 | Confluence | `CONFLUENCE_URL` + `CONFLUENCE_EMAIL` + `CONFLUENCE_TOKEN` |
 | Notion | `NOTION_TOKEN` (share the parent page with the integration) |
+| Website | none: public pages only, downloaded as raw HTML; sites behind a bot check (Cloudflare) are refused |
 | Testomat.io | `TESTOMATIO_PROJECT_TOKEN` (or `TESTOMATIO_API_TOKEN`), optional `TESTOMATIO_PROJECT_ID`, `TESTOMATIO_BASE_URL` |
 
 ## Push and pull
