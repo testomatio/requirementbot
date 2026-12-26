@@ -219,7 +219,9 @@ npx requirementbot push --dry-run    # reuses the last destination, shows change
 | `notion:<page id or URL>` | Mirrors folders as nested pages under the parent page. | Downloads the given page and its nested pages as markdown. |
 | `testomatio:<project-id>` | Turns each folder of `expected/` (`--expected`, default) or `actual/` (`--actual`) into one text requirement of the project. | Writes the pages of the chosen side back into their folders. |
 
-Git and GitHub carry the hidden files (`.sources/`, `.requirementbot.json`), so a clone continues updates where the last run stopped. Confluence, Notion and Testomat.io get only readable pages. Pages pulled from them are for reading. Pull never deletes local files, so a local tree keeps its hidden files as they were.
+For an `https` Git URL, set `GIT_TOKEN` to an access token with write access. Git reads it from the environment, so keep it out of the URL: push remembers the destination in `.requirementbot/config.json`. Without it, git uses your own credentials. A token sent as another user than `x-token-auth` needs that user name in the URL: `https://<user>@host/repo.git`.
+
+Git and GitHub carry the hidden files (`.sources/`, `.requirementbot.json`), so a clone continues updates where the last run stopped. The `.requirementbot/` folder is never pushed. Confluence, Notion and Testomat.io get only readable pages. Pages pulled from them are for reading. Pull never deletes local files, so a local tree keeps its hidden files as they were.
 
 For Confluence and Notion, pull treats the target page as the root of the requirements folder.
 Push prints the id of the requirements page it creates: `Requirements page id: <id>`.

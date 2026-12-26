@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Config } from '../src/config.js';
 import { GitHub } from '../src/github.js';
@@ -52,6 +56,35 @@ test('git destination keeps the ssh url and splits the branch', () => {
   assert.equal(git.url, 'git@github.com:testomatio/doc-map.git');
   assert.equal(git.branch, 'docs');
   assert.equal(Transports.create('git:https://example.com/repo.git').branch, undefined);
+});
+
+test('git push carries the hidden files but not .requirementbot', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'requirementbot-test-'));
+  const [pages, remote] = [join(root, 'pages'), join(root, 'remote.git')];
+  for (const file of ['README.md', '.sources/shop.json', '.requirementbot/config.json']) {
+    mkdirSync(join(pages, file, '..'), { recursive: true });
+    writeFileSync(join(pages, file), 'text');
+  }
+  const author = { GIT_AUTHOR_NAME: 'QA', GIT_AUTHOR_EMAIL: 'qa@acme.test', GIT_COMMITTER_NAME: 'QA', GIT_COMMITTER_EMAIL: 'qa@acme.test' };
+  try {
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+    await withEnv(author, () => Transports.create(`git:${remote}#main`).push(pages, { path: 'docs', message: 'Update' }));
+    const pushed = execFileSync('git', ['ls-tree', '-r', '--name-only', 'main'], { cwd: remote, encoding: 'utf8' });
+    assert.deepEqual(pushed.trim().split('\n'), ['docs/.sources/shop.json', 'docs/README.md']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('GIT_TOKEN is the password for the destination host only', async () => {
+  await withEnv({ GIT_TOKEN: 's3cret', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'false', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }, () => {
+    const env = { ...process.env, ...Transports.create('git:https://git.acme.test/docs.git#main').credentials() };
+    const ask = (request) => execFileSync('git', ['credential', 'fill'], { encoding: 'utf8', env, input: `${request}\n\n`, stdio: ['pipe', 'pipe', 'ignore'] });
+    assert.match(ask('protocol=https\nhost=git.acme.test'), /username=x-token-auth\npassword=s3cret/);
+    assert.match(ask('protocol=https\nhost=git.acme.test\nusername=ann'), /username=ann\npassword=s3cret/);
+    assert.throws(() => ask('protocol=https\nhost=other.test'));
+    assert.deepEqual(Transports.create('git:git@git.acme.test:docs.git').credentials(), {});
+  });
 });
 
 test('github destination accepts ssh, https and owner/repo', () => {

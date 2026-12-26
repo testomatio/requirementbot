@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { log, muted } from '../branding.js';
+import { Config } from '../config.js';
 import { Transport } from './transport.js';
+
+/** Beside the requirements when the output folder is the project folder; never pushed. */
+const NOT_PUSHED = ['.git', Config.DIR_NAME];
 
 /**
  * `git:<url>[#branch]` — clone, replace the requirements folder inside the repo, commit, push.
@@ -75,7 +79,7 @@ export class GitTransport extends Transport {
   mirror(source, repo, subdir) {
     const target = join(repo, subdir);
     rmSync(target, { recursive: true, force: true });
-    cpSync(source, target, { recursive: true });
+    cpSync(source, target, { recursive: true, filter: (file) => !NOT_PUSHED.includes(basename(file)) });
     this.git(['add', '-A', '--', subdir], repo);
     return this.git(['status', '--porcelain', '--', subdir], repo).split('\n').filter(Boolean);
   }
@@ -84,7 +88,21 @@ export class GitTransport extends Transport {
     for (const line of changes) process.stderr.write(`  ${muted(line)}\n`);
   }
 
+  /** Git settings, as env, that make `GIT_TOKEN` the password for the destination's host: no URL, config or log holds it. A user name in the URL wins. */
+  credentials() {
+    if (!process.env.GIT_TOKEN || !/^https?:/.test(this.cloneUrl)) return {};
+    const host = `credential.${new URL(this.cloneUrl).origin}`;
+    const settings = [['username', 'x-token-auth'], ['helper', ''], ['helper', '!printf "password=%s\\n" "$GIT_TOKEN" #']];
+    const first = Number(process.env.GIT_CONFIG_COUNT ?? 0);
+    const env = { GIT_CONFIG_COUNT: first + settings.length };
+    settings.forEach(([key, value], i) => {
+      env[`GIT_CONFIG_KEY_${first + i}`] = `${host}.${key}`;
+      env[`GIT_CONFIG_VALUE_${first + i}`] = value;
+    });
+    return env;
+  }
+
   git(args, cwd, { quiet = true } = {}) {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', quiet ? 'pipe' : 'inherit'] }).trim();
+    return execFileSync('git', args, { cwd, env: { ...process.env, ...this.credentials() }, encoding: 'utf8', stdio: ['ignore', 'pipe', quiet ? 'pipe' : 'inherit'] }).trim();
   }
 }
