@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Config } from '../src/config.js';
 import { GitHub } from '../src/github.js';
@@ -52,6 +56,20 @@ test('git destination keeps the ssh url and splits the branch', () => {
   assert.equal(git.url, 'git@github.com:testomatio/doc-map.git');
   assert.equal(git.branch, 'docs');
   assert.equal(Transports.create('git:https://example.com/repo.git').branch, undefined);
+});
+
+test('git push leaves .requirementbot out', () => {
+  const root = mkdtempSync(join(tmpdir(), 'requirementbot-test-'));
+  const [pages, repo] = [join(root, 'pages'), join(root, 'repo')];
+  try {
+    mkdirSync(join(pages, Config.DIR_NAME), { recursive: true });
+    writeFileSync(join(pages, 'README.md'), 'text');
+    writeFileSync(join(pages, Config.DIR_NAME, 'config.json'), '{}');
+    execFileSync('git', ['init', '-q', repo]);
+    assert.deepEqual(Transports.create('git:unused').mirror(pages, repo, 'docs'), ['A  docs/README.md']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('github destination accepts ssh, https and owner/repo', () => {

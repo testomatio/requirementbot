@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { log, muted } from '../branding.js';
+import { Config } from '../config.js';
 import { Transport } from './transport.js';
 
 /**
@@ -76,6 +77,7 @@ export class GitTransport extends Transport {
     const target = join(repo, subdir);
     rmSync(target, { recursive: true, force: true });
     cpSync(source, target, { recursive: true });
+    rmSync(join(target, Config.DIR_NAME), { recursive: true, force: true });
     this.git(['add', '-A', '--', subdir], repo);
     return this.git(['status', '--porcelain', '--', subdir], repo).split('\n').filter(Boolean);
   }
