@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { Connect } from '../src/commands/connect.js';
 import { UpdateFromCode } from '../src/commands/update-from-code.js';
 import { UpdateFromDocs } from '../src/commands/update-from-docs.js';
+import { WebsiteSource } from '../src/sources/website.js';
 import { Requirements } from '../src/requirements.js';
 import { Sources } from '../src/sources/index.js';
 
@@ -36,6 +37,34 @@ test('--name names a local docs source', async () => {
   await cmd.run(docs, { name: 'handbook' });
   assert.ok(prompts[0].includes('named `handbook`'));
   assert.ok(prompts[0].includes('in `build` mode'));
+});
+
+test('a docs URL is downloaded and read as raw HTML', async () => {
+  const { cmd, prompts } = command(UpdateFromDocs);
+  cmd.config.data.sources = {};
+  Object.defineProperty(cmd.config, 'cacheDir', { value: join(tmp(), 'cache') });
+  const { validate, fetch } = WebsiteSource.prototype;
+  let scope;
+  WebsiteSource.prototype.validate = async () => 'ok';
+  WebsiteSource.prototype.fetch = async function () {
+    scope = this.scope;
+    return '1 pages';
+  };
+  try {
+    await cmd.run('https://docs.example.com/guide/', { depth: 2 });
+  } finally {
+    Object.assign(WebsiteSource.prototype, { validate, fetch });
+  }
+  assert.equal(scope.depth, 2);
+  assert.ok(prompts[0].includes('named `website-docsexamplecomguide`'));
+  assert.ok(prompts[0].includes('raw mirror of a website'));
+});
+
+test('a website stays under the start URL folder unless --include says otherwise', () => {
+  assert.equal(new WebsiteSource('https://docs.example.com/guide/').include, 'https://docs.example.com/guide/');
+  assert.equal(new WebsiteSource('https://docs.example.com/guide/intro').include, 'https://docs.example.com/guide/');
+  assert.equal(new WebsiteSource('https://docs.example.com').include, 'https://docs.example.com/');
+  assert.equal(new WebsiteSource('https://docs.example.com/guide/', { include: 'https://docs.example.com/' }).include, 'https://docs.example.com/');
 });
 
 test('connecting the same source again keeps its last fetch', async () => {
