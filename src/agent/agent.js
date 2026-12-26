@@ -34,11 +34,19 @@ export class Agent {
   ];
 
   /**
-   * @param {{ cwd: string, model?: string, thinking?: string, mcp?: boolean, session?: boolean, verbose?: boolean, quiet?: boolean }} options
+   * @param {{ cwd: string, model?: string, prompt?: string, thinking?: string, mcp?: boolean, session?: boolean, verbose?: boolean, quiet?: boolean }} options
    */
   constructor(options) {
     this.options = options;
     this.dir = Config.agentDir();
+  }
+
+  /** The system prompt, then the user's `--prompt` or `REQUIREMENTBOT_PROMPT`, if any. */
+  static systemPrompts(extra) {
+    const prompts = [String(new Prompt('system'))];
+    const instructions = (extra || process.env.REQUIREMENTBOT_PROMPT)?.trim();
+    if (instructions) prompts.push(`# Instructions from the user\n\nFollow these in every task:\n\n${instructions}`);
+    return prompts;
   }
 
   /** Models that have credentials configured, as `provider/id`. */
@@ -138,7 +146,7 @@ export class Agent {
       thinkingLevel: thinking,
       modelRuntime,
       resourceLoader,
-      settingsManager: SettingsManager.inMemory({ compaction: { enabled: true }, retry: { enabled: true, maxRetries: 3 } }),
+      settingsManager: SettingsManager.inMemory({ defaultTools: ['+codemode'], compaction: { enabled: true }, retry: { enabled: true, maxRetries: 3 } }),
       sessionManager: persist ? SessionManager.create(cwd, join(cwd, Config.DIR_NAME, 'sessions')) : SessionManager.inMemory(cwd),
     });
     await session.bindExtensions({});
@@ -153,11 +161,11 @@ export class Agent {
       cwd,
       agentDir: this.dir,
       additionalSkillPaths: [Config.skillsDir()],
-      additionalExtensionPaths: [Agent.packageRoot('pi-subagents')],
+      additionalExtensionPaths: Agent.extensionPaths(),
       extensionFactories,
       skillsOverride: ({ skills, diagnostics }) => ({ skills: skills.filter((skill) => this.isOwnSkill(skill)), diagnostics }),
       systemPromptOverride: (base) => base?.replace('operating inside pi, a coding agent harness', 'operating as requirementbot, a requirements agent by Testomat.io'),
-      appendSystemPromptOverride: () => [String(new Prompt('system'))],
+      appendSystemPromptOverride: () => Agent.systemPrompts(this.options.prompt),
       agentsFilesOverride: ({ agentsFiles }) => ({ agentsFiles: [...agentsFiles, { path: join(PROMPTS_DIR, 'mdq.md'), content: String(new Prompt('mdq')) }] }),
     });
     await loader.reload();
@@ -235,8 +243,21 @@ export class Agent {
     if (!parts.includes(binDir)) process.env.PATH = [binDir, ...parts].join(':');
   }
 
+  /** pi-subagents, and Langfuse's tracing extension when LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are set. */
+  static extensionPaths(env = process.env) {
+    const paths = [Agent.packageRoot('pi-subagents')];
+    if (env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY) paths.push(Agent.packageRoot('@langfuse/pi-observability-plugin'));
+    return paths;
+  }
+
   static packageRoot(name) {
-    let dir = dirname(fileURLToPath(import.meta.resolve(name)));
+    let entry;
+    try {
+      entry = import.meta.resolve(name);
+    } catch {
+      entry = import.meta.resolve(`${name}/package.json`);
+    }
+    let dir = dirname(fileURLToPath(entry));
     while (!existsSync(join(dir, 'package.json')) || JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).name !== name) {
       const parent = dirname(dir);
       if (parent === dir) throw new Error(`Cannot find package ${name}`);

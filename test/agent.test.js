@@ -72,3 +72,22 @@ test('a model named with -m is never swapped, and other errors are not retried',
   await assert.rejects(broken.run('hi'), /disk full/);
   assert.deepEqual(broken.seen, [0]);
 });
+
+test('Langfuse tracing loads only when both keys are set', () => {
+  const names = (env) => Agent.extensionPaths(env).map((path) => path.split('node_modules/').pop());
+  assert.deepEqual(names({}), ['pi-subagents']);
+  assert.deepEqual(names({ LANGFUSE_PUBLIC_KEY: 'pk' }), ['pi-subagents']);
+  assert.deepEqual(names({ LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' }), ['pi-subagents', '@langfuse/pi-observability-plugin']);
+});
+
+test('--prompt or REQUIREMENTBOT_PROMPT joins the system prompt', () => {
+  delete process.env.REQUIREMENTBOT_PROMPT;
+  assert.equal(Agent.systemPrompts().length, 1);
+  assert.ok(Agent.systemPrompts('Use only feature issues.')[1].endsWith('Use only feature issues.'));
+  process.env.REQUIREMENTBOT_PROMPT = '  Skip bugs.  ';
+  const fromEnv = Agent.systemPrompts();
+  const fromOption = Agent.systemPrompts('Use only feature issues.');
+  delete process.env.REQUIREMENTBOT_PROMPT;
+  assert.ok(fromEnv[1].endsWith('Skip bugs.'));
+  assert.ok(fromOption[1].endsWith('Use only feature issues.'));
+});

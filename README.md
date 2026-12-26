@@ -96,6 +96,7 @@ Agent options for every generating command:
 | `--view <view>` | `combined`, `sections`, `separate` or `auto`. Default: `auto`. See [Views](#views). |
 | `--rebuild` | Switch to `--view`: move source folders and compose every source again. Runs no skill and fetches nothing. |
 | `-m, --model <provider/id>` | Model, e.g. `anthropic/claude-sonnet-5-5`. Default: the newest Claude Sonnet you have a key for. `requirementbot models` lists them. Also `REQUIREMENTBOT_MODEL` or `"model"` in config. |
+| `--prompt <text>` | Extra instructions for the agent in every task, e.g. `--prompt "Use only feature issues."`. Also `REQUIREMENTBOT_PROMPT`. |
 | `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`. |
 | `--no-mcp` | Do not connect MCP servers. |
 | `--session` | Keep the agent transcript in `.requirementbot/sessions/`. |
@@ -288,6 +289,16 @@ The agent can use MCP tools through pi's native MCP support. Add servers in the 
 ## Subagents
 
 Large repositories are split by area, and each area goes to a child agent ([pi-subagents](https://github.com/nicobailon/pi-subagents)) running in parallel.
+
+## Tracing
+
+Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` and every agent prompt is sent to [Langfuse](https://langfuse.com) as a trace, through Langfuse's [pi extension](https://github.com/langfuse/pi-observability-plugin). `LANGFUSE_BASE_URL` points at another region or a self-hosted instance; without it traces go to Langfuse Cloud (EU).
+
+```bash
+LANGFUSE_PUBLIC_KEY=pk-lf-xxx LANGFUSE_SECRET_KEY=sk-lf-xxx npx requirementbot generate:from-issues
+```
+
+Each trace has the turn at the root, a generation for every model call with its tokens and cost, and an observation for every tool call with its arguments and result. Langfuse keys and other secrets in tool output are redacted. `LANGFUSE_TRACING_ENVIRONMENT`, `LANGFUSE_RELEASE` and `LANGFUSE_USER_ID` label the traces; see the extension's README for the rest.
 
 ## Configuration
 
