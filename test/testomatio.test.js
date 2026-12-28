@@ -63,7 +63,7 @@ test('testomatio destination takes the project id, or TESTOMATIO_PROJECT_ID', ()
   assert.throws(() => Transports.create('testomatio:a/b'), /testomatio:<project-id>/);
 });
 
-test('each folder with pages becomes one requirement named after its path', () => {
+test('each folder with pages becomes one requirement with a readable name', () => {
   write({
     'expected/users/user-account.md': '# Account\n',
     'expected/users/user-registration.md': '# Registration\n',
@@ -73,8 +73,31 @@ test('each folder with pages becomes one requirement named after its path', () =
     'expected/workspace/.catalog/index.md': '# hidden\n',
   });
   const folders = RequirementFolder.read(join(cwd, 'requirements'), 'expected');
-  assert.deepEqual(folders.map((f) => f.title), ['users', 'workspace-users']);
+  assert.deepEqual(folders.map((f) => f.title), ['Users', 'Workspace Users']);
   assert.deepEqual(folders[0].files.map((f) => f.path), ['expected/users/README.md', 'expected/users/user-account.md', 'expected/users/user-registration.md']);
+});
+
+test('titles read as names: no layout folders, README spelling when it is the same name', () => {
+  const title = (path) => new RequirementFolder({ side: 'expected', path, files: [] }).title;
+  assert.equal(title('features/project/runs'), 'Project Runs');
+  assert.equal(title('features/project-runs'), 'Project Runs');
+  assert.equal(title('features/inputs-and-functions'), 'Inputs and Functions');
+  assert.equal(title('docs/features/project_runs'), 'Docs Project Runs');
+  assert.equal(title('docs/features'), 'Docs Features');
+  assert.equal(title('features'), 'Features');
+  assert.equal(title('mismatches/docs'), 'Docs Mismatches');
+  assert.equal(title('docs/mismatches'), 'Docs Mismatches');
+  assert.equal(title(''), 'Expected');
+
+  write({
+    'expected/features/ci-cd/README.md': '# CI/CD\n',
+    'expected/features/ci-cd/api-tokens/README.md': '# API tokens\n',
+    'expected/features/ci-cd/api-tokens/create.md': '# Create\n',
+    'expected/features/runs/README.md': '# Everything about running tests\n',
+    'expected/features/runs/launch.md': '# Launch\n',
+  });
+  const folders = RequirementFolder.read(join(cwd, 'requirements'), 'expected');
+  assert.deepEqual(folders.map((f) => f.title), ['CI/CD API Tokens', 'Runs']);
 });
 
 test('the description splits back into the same files', () => {
@@ -82,7 +105,7 @@ test('the description splits back into the same files', () => {
     { path: 'actual/shop/checkout/README.md', content: '# Checkout\n\nIntro\n' },
     { path: 'actual/shop/checkout/save-card.md', content: '# Save card\n\n- saves the card\n' },
   ] });
-  assert.equal(folder.title, 'shop-checkout');
+  assert.equal(folder.title, 'Shop Checkout');
   assert.deepEqual(RequirementFolder.parse(folder.description), folder.files);
   assert.deepEqual(RequirementFolder.sides(folder.description), ['actual']);
 });
@@ -97,7 +120,7 @@ test('push creates, then updates only changed folders, and skips short ones', as
   const root = join(cwd, 'requirements');
   await transport.push(root, {});
   const posts = transport.requests.filter((r) => r.method === 'POST');
-  assert.deepEqual(posts.map((r) => r.json.title), ['users']);
+  assert.deepEqual(posts.map((r) => r.json.title), ['Users']);
   assert.equal(posts[0].json.source_type, 'text');
 
   transport.requests = [];
@@ -111,7 +134,48 @@ test('push creates, then updates only changed folders, and skips short ones', as
   assert.match(patch.json.description, /Account v2/);
 });
 
-test('push --actual adopts an existing requirement with the same title', async () => {
+test('push renames a requirement that still has its path as title, and keeps a title changed by hand', async () => {
+  write({ 'expected/features/project/runs/launch.md': long('# Launch') });
+  const root = join(cwd, 'requirements');
+  const [folder] = RequirementFolder.read(root, 'expected');
+  const transport = stubTestomatio([{ id: 'abc12345', title: 'features-project-runs', source_key: 'features-project-runs', description: folder.description }]);
+  mkdirSync(join(cwd, '.requirementbot'));
+  writeFileSync(join(cwd, '.requirementbot/testomatio-pages.json'), JSON.stringify({ 'my-project': { [folder.key]: { id: 'abc12345', hash: folder.hash } } }));
+  const changes = () => transport.requests.filter((r) => r.method !== 'GET');
+
+  await transport.push(root, { dryRun: true });
+  assert.deepEqual(changes(), []);
+  await transport.push(root, {});
+  assert.deepEqual(changes(), [{ method: 'PATCH', path: '/requirements/abc12345', json: { title: 'Project Runs' } }]);
+
+  transport.requests = [];
+  await transport.push(root, {});
+  assert.deepEqual(changes(), []);
+
+  transport.store[0].title = 'Test runs';
+  write({ 'expected/features/project/runs/launch.md': long('# Launch v2') });
+  await transport.push(root, {});
+  assert.deepEqual(changes().map((r) => Object.keys(r.json)), [['description']]);
+});
+
+test('push finds a requirement by its page markers when no id is remembered', async () => {
+  write({ 'expected/features/project/runs/launch.md': long('# Launch') });
+  const root = join(cwd, 'requirements');
+  const [folder] = RequirementFolder.read(root, 'expected');
+  const transport = stubTestomatio([{ id: 'abc12345', title: 'Renamed by hand', source_key: 'Something', description: folder.description }]);
+  await transport.push(root, {});
+  assert.deepEqual(transport.requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.path}`), ['PATCH /requirements/abc12345']);
+  assert.equal(transport.store[0].title, 'Renamed by hand');
+});
+
+test('push never overwrites a requirement a person wrote under the same name', async () => {
+  write({ 'expected/features/project/runs/launch.md': long('# Launch') });
+  const transport = stubTestomatio([{ id: 'abc12345', title: 'Project Runs', source_key: 'Project Runs', description: 'Written by hand' }]);
+  await transport.push(join(cwd, 'requirements'), {});
+  assert.equal(transport.requests.filter((r) => r.method !== 'GET').length, 0);
+});
+
+test('push --actual adopts an existing requirement with the same path title', async () => {
   write({ 'actual/repo/features/login.md': long('# Login') });
   const transport = stubTestomatio([{ id: 'abc12345', title: 'repo-features', source_key: 'repo-features', description: 'old' }]);
   await transport.push(join(cwd, 'requirements'), { actual: true });
@@ -122,6 +186,10 @@ test('push never overwrites a requirement that holds the other side', async () =
   write({ 'actual/users/account.md': long('# Account') });
   const other = new RequirementFolder({ side: 'expected', path: 'users', files: [{ path: 'expected/users/account.md', content: long('# Account') }] });
   const transport = stubTestomatio([{ id: 'abc12345', title: 'users', source_key: 'users', description: other.description }]);
+  await transport.push(join(cwd, 'requirements'), { actual: true });
+  assert.equal(transport.requests.filter((r) => r.method !== 'GET').length, 0);
+
+  Object.assign(transport.store[0], { title: 'Users', source_key: 'Users' });
   await transport.push(join(cwd, 'requirements'), { actual: true });
   assert.equal(transport.requests.filter((r) => r.method !== 'GET').length, 0);
 });

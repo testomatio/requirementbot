@@ -5,24 +5,26 @@ import { log, muted, warn } from '../branding.js';
 import { slugify } from '../files.js';
 import { request } from '../http.js';
 import { Requirements } from '../requirements.js';
-import { PageIds } from './page-tree.js';
+import { PageIds, PageTree } from './page-tree.js';
 import { Transport } from './transport.js';
 
 /**
  * One folder of markdown files flattened into one Testomat.io text requirement.
- * `side` is `expected` or `actual`; `path` is the folder relative to that side, e.g. `workspace/users`,
- * and gives the title `workspace-users`. Each file in the description is preceded by a marker
+ * `side` is `expected` or `actual`; `path` is the folder relative to that side, e.g. `features/project/runs`,
+ * and gives the title `Project Runs`. Each file in the description is preceded by a marker
  * comment with its path, so a pull can split the requirement back into files.
  */
 export class RequirementFolder {
   static MIN_LENGTH = 500;
   static MARKER = /<!--\s*requirementbot:\s*(\S+?)\s*-->/g;
+  static SMALL_WORDS = /^(a|an|and|as|at|by|for|from|in|of|on|or|the|to|with)$/i;
 
-  /** @param {{ side: string, path: string, files: { path: string, content: string }[] }} folder */
-  constructor({ side, path, files }) {
+  /** @param {{ side: string, path: string, files: { path: string, content: string }[], names?: string[] }} folder `names` holds a readable name per folder of `path` */
+  constructor({ side, path, files, names }) {
     this.side = side;
     this.path = path;
     this.files = files;
+    this.names = names || path.split('/').map((folder) => RequirementFolder.nameOf(folder));
   }
 
   /**
@@ -32,19 +34,33 @@ export class RequirementFolder {
    */
   static read(root, side) {
     const folders = [];
-    const walk = (rel) => {
+    const walk = (rel, names) => {
       const dir = join(root, side, rel);
       const entries = readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith('.'));
       const pages = entries.filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => e.name);
       if (pages.some((name) => name !== 'README.md')) {
         const ordered = [...pages].sort((a, b) => (a === 'README.md' ? -1 : b === 'README.md' ? 1 : a.localeCompare(b)));
         const files = ordered.map((name) => ({ path: posix.join(side, rel, name), content: readFileSync(join(dir, name), 'utf8') }));
-        folders.push(new RequirementFolder({ side, path: rel, files }));
+        folders.push(new RequirementFolder({ side, path: rel, files, names: rel ? names : undefined }));
       }
-      for (const e of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) walk(posix.join(rel, e.name));
+      for (const e of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+        const readme = join(dir, e.name, 'README.md');
+        const heading = existsSync(readme) ? PageTree.splitTitle(readFileSync(readme, 'utf8')).title : undefined;
+        walk(posix.join(rel, e.name), [...names, RequirementFolder.nameOf(e.name, heading)]);
+      }
     };
-    if (existsSync(join(root, side))) walk('');
+    if (existsSync(join(root, side))) walk('', []);
     return folders;
+  }
+
+  /**
+   * Readable name of one folder: `agent-skills` → `Agent Skills`. When the README heading is the same
+   * name, its spelling is used, so `ci-cd` with `# CI/CD` gives `CI/CD`.
+   */
+  static nameOf(folder, heading = '') {
+    const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const words = (letters(heading) === letters(folder) ? heading : folder).replace(/[-_`*]+/g, ' ').trim().split(/\s+/);
+    return words.map((word, i) => (i && RequirementFolder.SMALL_WORDS.test(word) ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1))).join(' ');
   }
 
   /** Split a requirement description at its markers. Text before the first marker is dropped. */
@@ -62,12 +78,32 @@ export class RequirementFolder {
     return [...new Set(RequirementFolder.parse(description).map((file) => file.path.split('/')[0]))];
   }
 
+  /** Folders a remote description holds files of, as `key`s. */
+  static keys(description) {
+    return [...new Set(RequirementFolder.parse(description).map((file) => posix.dirname(file.path)))];
+  }
+
   /** Remembered-id key: unique across both sides. */
   get key() {
     return posix.join(this.side, this.path);
   }
 
+  /**
+   * Names of the folders in the path. The `features` folder of the layout is left out, and
+   * `mismatches/<source>` reads `<Source> Mismatches`.
+   */
   get title() {
+    if (!this.path) return RequirementFolder.nameOf(this.side);
+    const folders = this.path.split('/');
+    const names = [...this.names];
+    if (folders[0] === 'mismatches') names.push(names.shift());
+    const features = folders.slice(0, -1).indexOf('features');
+    if (features === 0 || features === 1) names.splice(features, 1);
+    return names.join(' ');
+  }
+
+  /** Title given by older versions, e.g. `features-project-runs`. */
+  get slug() {
     return this.path ? this.path.split('/').join('-') : this.side;
   }
 
@@ -138,24 +174,37 @@ export class TestomatioTransport extends Transport {
       return 'skipped';
     }
     const stored = ids.get(folder.key);
-    const existing = remote.find((r) => r.id === stored?.id) || remote.find((r) => (r.source_key || r.title) === folder.title);
-    if (existing && !stored?.id) {
-      const sides = RequirementFolder.sides(existing.description);
-      if (sides.length && !sides.includes(folder.side)) {
-        warn(`  skipped ${folder.title}: requirement ${existing.id} already holds ${sides.join(', ')} pages`);
-        return 'skipped';
-      }
+    const own = remote.find((r) => r.id === stored?.id) || remote.find((r) => RequirementFolder.keys(r.description).includes(folder.key));
+    const named = (name) => remote.find((r) => (r.source_key || r.title) === name);
+    const existing = own || named(folder.slug) || named(folder.title);
+    if (existing && !own && !TestomatioTransport.adoptable(folder, existing)) {
+      const keys = RequirementFolder.keys(existing.description);
+      warn(`  skipped ${folder.title}: requirement ${existing.id} has the same name and ${keys.length ? `holds ${keys.join(', ')}` : 'was not written by requirementbot'}`);
+      return 'skipped';
     }
-    if (existing && stored?.id === existing.id && stored.hash === folder.hash) return 'unchanged';
+    const same = Boolean(existing) && stored?.id === existing.id && stored.hash === folder.hash;
+    const rename = existing?.title === folder.slug && folder.slug !== folder.title;
+    if (same && !rename) return 'unchanged';
     const what = existing ? 'updated' : 'created';
     line(dryRun ? (existing ? 'update' : 'create') : what);
     if (dryRun) return what;
-    const body = { title: folder.title, description: folder.description };
+    const title = { title: folder.title };
+    const description = { description: folder.description };
     const { data } = existing
-      ? await this.api(`/requirements/${existing.id}`, { method: 'PATCH', json: { description: body.description } })
-      : await this.api('/requirements', { method: 'POST', json: { ...body, source_type: 'text' } });
+      ? await this.api(`/requirements/${existing.id}`, { method: 'PATCH', json: { ...(rename && title), ...(!same && description) } })
+      : await this.api('/requirements', { method: 'POST', json: { ...title, ...description, source_type: 'text' } });
     ids.set(folder.key, { id: data.id, hash: folder.hash });
     return what;
+  }
+
+  /**
+   * A requirement known only by its name may be overwritten when it has the path title of an older
+   * version and no pages of the other side. A readable title may be a requirement a person wrote.
+   */
+  static adoptable(folder, requirement) {
+    if ((requirement.source_key || requirement.title) !== folder.slug) return false;
+    const sides = RequirementFolder.sides(requirement.description);
+    return !sides.length || sides.includes(folder.side);
   }
 
   /** @param {{ dryRun?: boolean, expected?: boolean, actual?: boolean }} options */
