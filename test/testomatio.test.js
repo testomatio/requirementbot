@@ -81,13 +81,17 @@ test('titles read as names: no layout folders, README spelling when it is the sa
   const title = (path) => new RequirementFolder({ side: 'expected', path, files: [] }).title;
   assert.equal(title('features/project/runs'), 'Project Runs');
   assert.equal(title('features/project-runs'), 'Project Runs');
-  assert.equal(title('features/inputs-and-functions'), 'Inputs and Functions');
+  assert.equal(title('features/inputs-and-functions'), 'Inputs And Functions');
+  assert.equal(title('features/e2e-tests'), 'E2e Tests');
   assert.equal(title('docs/features/project_runs'), 'Docs Project Runs');
   assert.equal(title('docs/features'), 'Docs Features');
   assert.equal(title('features'), 'Features');
   assert.equal(title('mismatches/docs'), 'Docs Mismatches');
   assert.equal(title('docs/mismatches'), 'Docs Mismatches');
   assert.equal(title(''), 'Expected');
+  assert.equal(RequirementFolder.nameOf('github', 'GitHub'), 'GitHub');
+  assert.equal(RequirementFolder.nameOf('import-export', 'Import & export'), 'Import & Export');
+  assert.equal(RequirementFolder.nameOf('check-tests', '`check-tests`'), 'Check Tests');
 
   write({
     'expected/features/ci-cd/README.md': '# CI/CD\n',

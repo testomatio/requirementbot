@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
+import { kebabCase, upperFirst } from 'es-toolkit';
 import { log, muted, warn } from '../branding.js';
 import { slugify } from '../files.js';
 import { request } from '../http.js';
@@ -17,7 +18,6 @@ import { Transport } from './transport.js';
 export class RequirementFolder {
   static MIN_LENGTH = 500;
   static MARKER = /<!--\s*requirementbot:\s*(\S+?)\s*-->/g;
-  static SMALL_WORDS = /^(a|an|and|as|at|by|for|from|in|of|on|or|the|to|with)$/i;
 
   /** @param {{ side: string, path: string, files: { path: string, content: string }[], names?: string[] }} folder `names` holds a readable name per folder of `path` */
   constructor({ side, path, files, names }) {
@@ -58,9 +58,9 @@ export class RequirementFolder {
    * name, its spelling is used, so `ci-cd` with `# CI/CD` gives `CI/CD`.
    */
   static nameOf(folder, heading = '') {
-    const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-    const words = (letters(heading) === letters(folder) ? heading : folder).replace(/[-_`*]+/g, ' ').trim().split(/\s+/);
-    return words.map((word, i) => (i && RequirementFolder.SMALL_WORDS.test(word) ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1))).join(' ');
+    const key = (text) => kebabCase(text.toLowerCase());
+    const name = key(heading) === key(folder) ? heading : folder;
+    return name.replace(/[-_`*]+/g, ' ').trim().split(/\s+/).map(upperFirst).join(' ');
   }
 
   /** Split a requirement description at its markers. Text before the first marker is dropped. */
