@@ -43,6 +43,7 @@
     "@tryfabric/martian": "^1.2.4",
     "chalk": "^6.0.1",
     "commander": "^15.0.0",
+    "es-toolkit": "^1.54.0",
     "gray-matter": "^4.0.3",
     "marked": "^18.1.1",
     "mdq-cli": "^0.1.3",

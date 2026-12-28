@@ -230,23 +230,31 @@ To update pulled pages, push to the parent of the requirements page, not to the 
 
 ### Testomat.io
 
-A Testomat.io requirement is one document, so push flattens the folder tree: every folder that has pages besides `README.md` becomes one requirement, named by its path inside `expected/` or `actual/`:
+A Testomat.io requirement is one document, so push flattens the folder tree: every folder that has pages besides `README.md` becomes one requirement, named after its folders inside `expected/` or `actual/`:
 
 ```
 expected/
   users/
-    user-account.md          →  requirement "users"
+    user-account.md          →  requirement "Users"
     user-registration.md
-  workspace/
-    users/
-      invite.md              →  requirement "workspace-users"
+  features/
+    project/
+      runs/
+        launch.md            →  requirement "Project Runs"
+  mismatches/
+    docs/
+      card-limit.md          →  requirement "Docs Mismatches"
 ```
+
+The `features` folder is left out of the name. When a folder's `README.md` heading is the same name, its spelling is used: `ci-cd/` with `# CI/CD` gives "CI/CD".
 
 The folder's `README.md` comes first, then its other pages, each preceded by a `<!-- requirementbot: <path> -->` comment. Pull uses these comments to write the pages back where they were; it never deletes local files, so hidden folders such as `.sources/` and `.catalog/` stay. Requirements written in Testomat.io without these comments are pulled into `expected/testomatio/`.
 
 - Hidden folders (`.sources`, `.source`, `.catalog`) and folders with only a `README.md` are skipped. `mismatches/` folders are pushed like any other.
 - Testomat.io needs at least 500 characters per text requirement; shorter folders are skipped with a warning.
-- A requirement keeps the title it was created with. Push finds it again by the id remembered in `.requirementbot/testomatio-pages.json`, or by title. Unchanged folders are not sent again. Push never deletes requirements.
+- Push finds a requirement again by the id remembered in `.requirementbot/testomatio-pages.json`, or by the `requirementbot:` comments in its text. Unchanged folders are not sent again. Push never deletes requirements.
+- A requirement keeps its title, so you can rename it in Testomat.io. Only path titles from older versions, such as `features-project-runs`, are replaced with the readable name on the next push.
+- A folder is skipped with a warning when another requirement, such as one written by hand, already has its name.
 - A `--rebuild` between `separate` and a composed view changes the folders. It creates new requirements and leaves the old ones in Testomat.io.
 
 Set `TESTOMATIO_PROJECT_TOKEN` (or `TESTOMATIO_API_TOKEN`). `TESTOMATIO_PROJECT_ID` is used when no project is given, and `TESTOMATIO_BASE_URL` defaults to `https://app.testomat.io`.
